@@ -22,6 +22,7 @@
 
   <nav class="onglets">
     <button class="onglet actif" data-tab="releve">Relevé</button>
+    <button class="onglet" data-tab="simulation">Simulation</button>
     <button class="onglet" data-tab="historique">Historique</button>
     <button class="onglet" data-tab="facture">Facture</button>
     <button class="onglet" data-tab="reglages">Tarifs</button>
@@ -55,6 +56,49 @@
       <div id="carteEstimation" class="carte">
         <h2>Estimation</h2>
         <div id="estimation"><p class="vide">Saisis la référence de ta dernière facture (onglet Facture), puis un relevé.</p></div>
+      </div>
+    </section>
+
+    <!-- ====== SIMULATION ====== -->
+    <section id="tab-simulation" class="panneau">
+      <div class="carte">
+        <h2>Coût unitaire variable</h2>
+        <div id="coutUnitaire"></div>
+      </div>
+
+      <div class="carte">
+        <h2>Simuler un appareil</h2>
+        <label>Nom de l'appareil
+          <input id="sNom" type="text" placeholder="ex. pompe de chaudière">
+        </label>
+        <div class="deux-col">
+          <label>Puissance (W)
+            <input id="sW" type="number" inputmode="decimal" step="any" placeholder="2000">
+          </label>
+          <label>Quantité
+            <input id="sQte" type="number" inputmode="numeric" step="1" min="1" value="1">
+          </label>
+          <label>Heures d'utilisation par jour
+            <input id="sH" type="number" inputmode="decimal" step="any" placeholder="ex. 3,5">
+          </label>
+          <label>Nombre de jours
+            <input id="sJ" type="number" inputmode="numeric" step="1" min="1" value="1">
+          </label>
+        </div>
+        <p class="aide">Pour une durée totale (ex. 30 h), mets 30 heures et 1 jour.</p>
+        <div id="sHCBloc" hidden>
+          <label>Tranche horaire
+            <select id="sTranche"><option value="hp">Heures pleines</option><option value="hc">Heures creuses</option></select>
+          </label>
+        </div>
+        <div id="resultatSimu" class="bloc-proj"></div>
+        <button id="btnAjoutAppareil" class="principal">Ajouter à ma liste</button>
+        <p id="msgSimu" class="msg"></p>
+      </div>
+
+      <div class="carte">
+        <h2>Mes appareils</h2>
+        <div id="listeAppareils"></div>
       </div>
     </section>
 

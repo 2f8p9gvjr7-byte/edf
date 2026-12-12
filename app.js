@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.1";
+const APP_VERSION = "1.3";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -19,7 +19,8 @@ const DEFAUT = {
     avance: true
   },
   reference: { date: "2026-12-09", index: 8144 },   // { date:"YYYY-MM-DD", index, indexHP, indexHC }
-  releves: []        // { id, date:"YYYY-MM-DDTHH:MM", index, indexHP, indexHC }
+  releves: [],       // { id, date:"YYYY-MM-DDTHH:MM", index, indexHP, indexHC }
+  appareils: []      // { id, nom, w, qte, h, j, tranche }
 };
 
 let etat = charger();
@@ -32,7 +33,8 @@ function charger() {
     return {
       params: Object.assign({}, DEFAUT.params, d.params || {}),
       reference: d.reference || null,
-      releves: Array.isArray(d.releves) ? d.releves : []
+      releves: Array.isArray(d.releves) ? d.releves : [],
+      appareils: Array.isArray(d.appareils) ? d.appareils : []
     };
   } catch (e) {
     return structuredClone(DEFAUT);
@@ -49,6 +51,7 @@ function sauver() {
 const $ = (id) => document.getElementById(id);
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const nb = (v, d = 0) => new Intl.NumberFormat("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+const nbv = (v, d = 2) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d }).format(v);
 const num = (el) => {
   const v = parseFloat(String(el.value).replace(",", "."));
   return Number.isFinite(v) ? v : null;
@@ -109,7 +112,7 @@ function cout(kwh, kwhHP, kwhHC, mois) {
   const abo = p.abo * mois;
   const cta = p.cta * mois;
   const ht = energie + accise + abo + cta;
-  return { energie, accise, abo, cta, ht, tvaMontant: ht * (tva - 1), ttc: ht * tva };
+  return { kwh, energie, accise, abo, cta, ht, tvaMontant: ht * (tva - 1), ttc: ht * tva };
 }
 
 function estimer() {
@@ -160,6 +163,33 @@ function lignesDetail(c, kwh, mois) {
     </table>`;
 }
 
+function tableauVF(c, titre) {
+  const k = 1 + etat.params.tva / 100;
+  const variable = c.energie + c.accise;
+  const fixe = c.abo + c.cta;
+  return `
+    <table class="detail vf">
+      <tr class="entete-vf"><td>${titre}</td><td>HT</td><td>TTC</td></tr>
+      <tr><td>Coût variable<br><span class="d">énergie + accise</span></td><td>${euro.format(variable)}</td><td>${euro.format(variable * k)}</td></tr>
+      <tr><td>Coût fixe<br><span class="d">abonnement + CTA</span></td><td>${euro.format(fixe)}</td><td>${euro.format(fixe * k)}</td></tr>
+      <tr class="total"><td>Total facture</td><td>${euro.format(c.ht)}</td><td>${euro.format(c.ttc)}</td></tr>
+      ${c.kwh > 0 ? `<tr><td>Coût variable unitaire<br><span class="d">par kWh</span></td><td>${nb(variable / c.kwh, 4)} €</td><td>${nb(variable * k / c.kwh, 4)} €</td></tr>` : ""}
+    </table>`;
+}
+
+/* Coût d'un kWh supplémentaire (la partie fixe ne bouge pas) */
+function coutUnitaire(tranche) {
+  const p = etat.params;
+  const prix = hphc() ? (tranche === "hc" ? p.prixHC : p.prixHP) : p.prix;
+  const ht = prix + p.accise;
+  return { prix, accise: p.accise, ht, ttc: ht * (1 + p.tva / 100) };
+}
+function coutAppareil(a) {
+  const kwh = (a.w / 1000) * a.qte * a.h * a.j;
+  const cu = coutUnitaire(a.tranche);
+  return { kwh, ttc: kwh * cu.ttc, parHeure: (a.w / 1000) * a.qte * cu.ttc };
+}
+
 function afficherEstimation() {
   const e = estimer();
   const zone = $("estimation");
@@ -175,8 +205,10 @@ function afficherEstimation() {
         ? `Période dépassée. Estimation de la facture du ${e.fin.toLocaleDateString("fr-FR")} (pense à enregistrer la nouvelle facture) :`
         : `Projection pour la facture du ${e.fin.toLocaleDateString("fr-FR")}`}</div>
       <div class="montant">${euro.format(e.proj.ttc)}</div>
-      <div class="sous" style="margin:0">≈ ${nb(e.kwhProj)} kWh sur ${nb(e.joursPeriode)} jours, au rythme actuel</div>
+      <div class="sous" style="margin:0 0 8px">≈ ${nb(e.kwhProj)} kWh sur ${nb(e.joursPeriode)} jours, au rythme actuel</div>
+      ${tableauVF(e.proj, "Facture prévisionnelle")}
     </div>
+    ${tableauVF(e.actuel, "Au dernier relevé")}
     <details><summary>Détail du montant à ce relevé</summary>${lignesDetail(e.actuel, e.kwh, etat.params.avance ? etat.params.periode : e.mois)}</details>`;
 }
 
@@ -249,7 +281,74 @@ function basculerOption() {
   $("refBase").hidden = enr; $("refHPHC").hidden = !enr;
 }
 
-function toutAfficher() { afficherEstimation(); afficherHistorique(); }
+/* ------------------------------------------------------------------
+   Simulation d'appareils
+------------------------------------------------------------------- */
+function afficherCoutUnitaire() {
+  const p = etat.params;
+  const ligne = (t, titre) => {
+    const c = coutUnitaire(t);
+    return `${titre ? `<h3 style="margin:8px 0 4px;font-size:15px">${titre}</h3>` : ""}
+      <div class="cu">${nb(c.ttc, 4)} € <span style="font-size:15px">TTC/kWh</span></div>
+      <table class="detail">
+        <tr><td>Énergie</td><td>${nb(c.prix, 4)} € HT</td></tr>
+        <tr><td>Accise</td><td>${nb(c.accise, 5)} € HT</td></tr>
+        <tr><td>Coût variable HT</td><td>${nb(c.ht, 5)} €</td></tr>
+        <tr><td>TVA ${nb(p.tva, 1)} %</td><td>${nb(c.ttc - c.ht, 5)} €</td></tr>
+        <tr class="total"><td>Coût variable TTC</td><td>${nb(c.ttc, 5)} €</td></tr>
+      </table>`;
+  };
+  $("coutUnitaire").innerHTML = (hphc() ? ligne("hp", "Heures pleines") + ligne("hc", "Heures creuses") : ligne("base"))
+    + `<p class="aide" style="margin:10px 0 0">Ce que coûte chaque kWh en plus. L'abonnement et la CTA ne changent pas, quelle que soit la consommation.</p>`;
+  $("sHCBloc").hidden = !hphc();
+}
+
+function lireSimu() {
+  return {
+    nom: $("sNom").value.trim(),
+    w: num($("sW")), qte: num($("sQte")) || 1, h: num($("sH")), j: num($("sJ")) || 1,
+    tranche: hphc() ? $("sTranche").value : "base"
+  };
+}
+function calculerSimu() {
+  const a = lireSimu();
+  const zone = $("resultatSimu");
+  if (!a.w || !a.h) { zone.innerHTML = `<p class="vide">Saisis la puissance et la durée.</p>`; return; }
+  const c = coutAppareil(a);
+  const cu = coutUnitaire(a.tranche);
+  zone.innerHTML = `
+    <div class="sous" style="margin:0">${nbv(a.w * a.qte / 1000, 3)} kW × ${nbv(a.h * a.j)} h = ${nbv(c.kwh)} kWh × ${nb(cu.ttc, 4)} €</div>
+    <div class="montant">${euro.format(c.ttc)} <span style="font-size:15px">TTC</span></div>
+    <div class="sous" style="margin:0">${euro.format(c.parHeure)} par heure d'utilisation${a.j > 1 ? ` · ${euro.format(c.ttc / a.j)} par jour` : ""}</div>`;
+}
+function ajouterAppareil() {
+  const a = lireSimu();
+  if (!a.w || !a.h) return msg("msgSimu", "Saisis la puissance et la durée.", "erreur");
+  a.nom = a.nom || `Appareil ${nb(a.w)} W`;
+  a.id = Date.now().toString(36);
+  etat.appareils.push(a);
+  sauver();
+  $("sNom").value = ""; $("sW").value = ""; $("sH").value = ""; $("sQte").value = 1; $("sJ").value = 1;
+  calculerSimu();
+  afficherAppareils();
+  msg("msgSimu", "Ajouté à ta liste.");
+}
+function afficherAppareils() {
+  const zone = $("listeAppareils");
+  if (!etat.appareils.length) { zone.innerHTML = `<p class="vide">Aucun appareil enregistré.</p>`; return; }
+  let total = 0, totalKwh = 0, html = "";
+  for (const a of etat.appareils) {
+    const c = coutAppareil(a);
+    total += c.ttc; totalKwh += c.kwh;
+    html += `<div class="appareil"><div><div>${a.nom.replace(/</g, "&lt;")}</div>
+      <div class="d">${a.qte > 1 ? a.qte + " × " : ""}${nbv(a.w)} W · ${nbv(a.h)} h${a.j > 1 ? " × " + nbv(a.j) + " j" : ""} · ${nbv(c.kwh)} kWh${a.tranche && a.tranche !== "base" ? " · " + a.tranche.toUpperCase() : ""}</div></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="prix">${euro.format(c.ttc)}</span><button data-suppr-app="${a.id}">✕</button></div></div>`;
+  }
+  html += `<div class="total-appareils"><span>Total (${nb(totalKwh, 1)} kWh)</span><span>${euro.format(total)} TTC</span></div>`;
+  zone.innerHTML = html;
+}
+
+function toutAfficher() { afficherEstimation(); afficherHistorique(); afficherCoutUnitaire(); calculerSimu(); afficherAppareils(); }
 
 /* ------------------------------------------------------------------
    Actions
@@ -341,7 +440,7 @@ function importer(f) {
     try {
       const d = JSON.parse(lecteur.result);
       if (!d.params || !Array.isArray(d.releves)) throw new Error();
-      etat = { params: Object.assign({}, DEFAUT.params, d.params), reference: d.reference || null, releves: d.releves };
+      etat = { params: Object.assign({}, DEFAUT.params, d.params), reference: d.reference || null, releves: d.releves, appareils: Array.isArray(d.appareils) ? d.appareils : [] };
       sauver(); remplirFormulaires(); toutAfficher();
       toast("Données importées");
     } catch (e) { toast("Fichier non reconnu"); }
@@ -631,6 +730,14 @@ $("pOption").addEventListener("change", () => {
   $("pHPHCBloc").hidden = $("pOption").value !== "hphc";
 });
 $("btnExport").addEventListener("click", exporter);
+["sW", "sQte", "sH", "sJ", "sTranche"].forEach((id) => $(id).addEventListener("input", calculerSimu));
+$("btnAjoutAppareil").addEventListener("click", ajouterAppareil);
+$("listeAppareils").addEventListener("click", (e) => {
+  const id = e.target.dataset.supprApp;
+  if (!id) return;
+  etat.appareils = etat.appareils.filter((x) => x.id !== id);
+  sauver(); afficherAppareils();
+});
 $("fichierImport").addEventListener("change", (e) => { if (e.target.files[0]) importer(e.target.files[0]); e.target.value = ""; });
 ["fichierPhoto", "fichierDoc"].forEach((id) => $(id).addEventListener("change", (e) => {
   if (e.target.files[0]) scanner(e.target.files[0]);
