@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Conso Élec</title>
+  <meta name="theme-color" content="#0f6b5c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Conso Élec">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="entete">
+    <h1>⚡ Conso Élec</h1>
+    <span id="version" class="version"></span>
+  </header>
+
+  <nav class="onglets">
+    <button class="onglet actif" data-tab="releve">Relevé</button>
+    <button class="onglet" data-tab="historique">Historique</button>
+    <button class="onglet" data-tab="facture">Facture</button>
+    <button class="onglet" data-tab="reglages">Tarifs</button>
+  </nav>
+
+  <main>
+    <!-- ====== RELEVÉ ====== -->
+    <section id="tab-releve" class="panneau actif">
+      <div class="carte">
+        <h2>Nouveau relevé du compteur</h2>
+        <div id="saisieBase">
+          <label>Index (kWh)
+            <input id="rIndex" type="number" inputmode="decimal" step="1" placeholder="ex. 45230">
+          </label>
+        </div>
+        <div id="saisieHPHC" hidden>
+          <label>Index heures pleines (kWh)
+            <input id="rIndexHP" type="number" inputmode="decimal" step="1">
+          </label>
+          <label>Index heures creuses (kWh)
+            <input id="rIndexHC" type="number" inputmode="decimal" step="1">
+          </label>
+        </div>
+        <label>Date du relevé
+          <input id="rDate" type="datetime-local">
+        </label>
+        <button id="btnEnregistrer" class="principal">Enregistrer et estimer</button>
+        <p id="msgReleve" class="msg"></p>
+      </div>
+
+      <div id="carteEstimation" class="carte">
+        <h2>Estimation</h2>
+        <div id="estimation"><p class="vide">Saisis la référence de ta dernière facture (onglet Facture), puis un relevé.</p></div>
+      </div>
+    </section>
+
+    <!-- ====== HISTORIQUE ====== -->
+    <section id="tab-historique" class="panneau">
+      <div class="carte">
+        <h2>Consommation par jour</h2>
+        <div id="graphique"></div>
+      </div>
+      <div class="carte">
+        <h2>Relevés enregistrés</h2>
+        <div id="listeReleves"></div>
+      </div>
+      <div class="carte">
+        <h2>Sauvegarde</h2>
+        <p class="aide">Les données restent sur ce téléphone. Exporte-les de temps en temps pour ne rien perdre.</p>
+        <div class="ligne-boutons">
+          <button id="btnExport">Exporter</button>
+          <label class="bouton">Importer<input id="fichierImport" type="file" accept="application/json,.json" hidden></label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====== FACTURE ====== -->
+    <section id="tab-facture" class="panneau">
+      <div class="carte">
+        <h2>Scanner la dernière facture</h2>
+        <p class="aide">Photo de la facture ou PDF de l'espace client. Les valeurs trouvées sont proposées : vérifie-les avant d'appliquer.</p>
+        <div class="ligne-boutons">
+          <label class="bouton principal">📷 Photo<input id="fichierPhoto" type="file" accept="image/*" capture="environment" hidden></label>
+          <label class="bouton">📄 Image / PDF<input id="fichierDoc" type="file" accept="image/*,application/pdf" hidden></label>
+        </div>
+        <div id="progressionScan" class="progression" hidden><div class="barre"><span id="barreScan"></span></div><p id="txtScan"></p></div>
+        <div id="resultatScan"></div>
+      </div>
+
+      <div class="carte">
+        <h2>Référence : dernière facture</h2>
+        <p class="aide">Date d'arrêté = « Relevé fin » du détail de la facture. L'estimation de la prochaine facture part de cet index.</p>
+        <label>Date d'arrêté (relevé fin)
+          <input id="refDate" type="date">
+        </label>
+        <div id="refBase">
+          <label>Index de fin facturé (kWh)
+            <input id="refIndex" type="number" inputmode="decimal" step="1">
+          </label>
+        </div>
+        <div id="refHPHC" hidden>
+          <label>Index HP facturé (kWh)
+            <input id="refIndexHP" type="number" inputmode="decimal" step="1">
+          </label>
+          <label>Index HC facturé (kWh)
+            <input id="refIndexHC" type="number" inputmode="decimal" step="1">
+          </label>
+        </div>
+        <button id="btnRef" class="principal">Enregistrer la référence</button>
+        <p id="msgRef" class="msg"></p>
+      </div>
+    </section>
+
+    <!-- ====== TARIFS ====== -->
+    <section id="tab-reglages" class="panneau">
+      <div class="carte">
+        <h2>Paramètres de coût</h2>
+        <label>Option tarifaire
+          <select id="pOption">
+            <option value="base">Base</option>
+            <option value="hphc">Heures pleines / creuses</option>
+          </select>
+        </label>
+        <div id="pBaseBloc">
+          <label>Prix de l'énergie (€ HT/kWh)
+            <input id="pPrix" type="number" inputmode="decimal" step="0.0001">
+          </label>
+        </div>
+        <div id="pHPHCBloc" hidden>
+          <label>Prix heures pleines (€ HT/kWh)
+            <input id="pPrixHP" type="number" inputmode="decimal" step="0.0001">
+          </label>
+          <label>Prix heures creuses (€ HT/kWh)
+            <input id="pPrixHC" type="number" inputmode="decimal" step="0.0001">
+          </label>
+        </div>
+        <label>Accise sur l'électricité (€ HT/kWh)
+          <input id="pAccise" type="number" inputmode="decimal" step="0.00001">
+        </label>
+        <label>Abonnement (€ HT/mois)
+          <input id="pAbo" type="number" inputmode="decimal" step="0.01">
+        </label>
+        <label>CTA (€ HT/mois)
+          <input id="pCta" type="number" inputmode="decimal" step="0.01">
+        </label>
+        <label>TVA (%)
+          <input id="pTva" type="number" inputmode="decimal" step="0.1">
+        </label>
+        <label>Durée d'une période de facturation (mois)
+          <input id="pPeriode" type="number" inputmode="numeric" step="1" min="1" max="12">
+        </label>
+        <label class="case"><input id="pAvance" type="checkbox"> Abonnement facturé d'avance (cas EDF : chaque facture contient la période d'abonnement suivante)</label>
+        <button id="btnParams" class="principal">Enregistrer les tarifs</button>
+        <p id="msgParams" class="msg"></p>
+      </div>
+
+      <div class="carte">
+        <h2>Caler sur une facture réelle</h2>
+        <p class="aide">Tu connais le total TTC et les kWh d'une facture mais pas le détail abonnement + CTA ? L'appli recalcule la part fixe mensuelle à partir des prix ci-dessus.</p>
+        <label>Total de la facture (€ TTC)
+          <input id="cTotal" type="number" inputmode="decimal" step="0.01" placeholder="102,35">
+        </label>
+        <label>Consommation facturée (kWh)
+          <input id="cKwh" type="number" inputmode="decimal" step="1" placeholder="353">
+        </label>
+        <label>Nombre de mois couverts
+          <input id="cMois" type="number" inputmode="decimal" step="1" value="1">
+        </label>
+        <button id="btnCaler">Calculer la part fixe</button>
+        <p id="msgCaler" class="msg"></p>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
