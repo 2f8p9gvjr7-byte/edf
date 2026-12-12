@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.3";
+const APP_VERSION = "1.4";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -16,7 +16,8 @@ const DEFAUT = {
     abo: 11.94, cta: 1.28,
     tva: 20,
     periode: 2,
-    avance: true
+    avance: true,
+    kva: 6
   },
   reference: { date: "2026-12-09", index: 8144 },   // { date:"YYYY-MM-DD", index, indexHP, indexHC }
   releves: [],       // { id, date:"YYYY-MM-DDTHH:MM", index, indexHP, indexHC }
@@ -264,7 +265,7 @@ function remplirFormulaires() {
   $("pOption").value = p.option;
   $("pPrix").value = p.prix; $("pPrixHP").value = p.prixHP; $("pPrixHC").value = p.prixHC;
   $("pAccise").value = p.accise; $("pAbo").value = p.abo; $("pCta").value = p.cta;
-  $("pTva").value = p.tva; $("pPeriode").value = p.periode; $("pAvance").checked = !!p.avance;
+  $("pTva").value = p.tva; $("pPeriode").value = p.periode; $("pAvance").checked = !!p.avance; $("pKva").value = p.kva;
   const r = etat.reference;
   if (r) {
     $("refDate").value = r.date || "";
@@ -326,6 +327,7 @@ function ajouterAppareil() {
   if (!a.w || !a.h) return msg("msgSimu", "Saisis la puissance et la durée.", "erreur");
   a.nom = a.nom || `Appareil ${nb(a.w)} W`;
   a.id = Date.now().toString(36);
+  a.actif = true;
   etat.appareils.push(a);
   sauver();
   $("sNom").value = ""; $("sW").value = ""; $("sH").value = ""; $("sQte").value = 1; $("sJ").value = 1;
@@ -335,17 +337,52 @@ function ajouterAppareil() {
 }
 function afficherAppareils() {
   const zone = $("listeAppareils");
-  if (!etat.appareils.length) { zone.innerHTML = `<p class="vide">Aucun appareil enregistré.</p>`; return; }
-  let total = 0, totalKwh = 0, html = "";
-  for (const a of etat.appareils) {
-    const c = coutAppareil(a);
-    total += c.ttc; totalKwh += c.kwh;
-    html += `<div class="appareil"><div><div>${a.nom.replace(/</g, "&lt;")}</div>
-      <div class="d">${a.qte > 1 ? a.qte + " × " : ""}${nbv(a.w)} W · ${nbv(a.h)} h${a.j > 1 ? " × " + nbv(a.j) + " j" : ""} · ${nbv(c.kwh)} kWh${a.tranche && a.tranche !== "base" ? " · " + a.tranche.toUpperCase() : ""}</div></div>
-      <div style="display:flex;align-items:center;gap:8px"><span class="prix">${euro.format(c.ttc)}</span><button data-suppr-app="${a.id}">✕</button></div></div>`;
+  if (!etat.appareils.length) {
+    zone.innerHTML = `<p class="vide">Aucun appareil. Ajoute-les une fois avec le formulaire ci-dessus, puis change simplement les heures ici.</p>`;
+    $("blocTotal").hidden = true; $("blocCommun").hidden = true;
+    return;
   }
-  html += `<div class="total-appareils"><span>Total (${nb(totalKwh, 1)} kWh)</span><span>${euro.format(total)} TTC</span></div>`;
+  let html = "";
+  for (const a of etat.appareils) {
+    if (a.actif === undefined) a.actif = true;
+    html += `<div class="appareil${a.actif ? "" : " inactif"}" data-id="${a.id}">
+      <input type="checkbox" class="chk" data-champ="actif" ${a.actif ? "checked" : ""} aria-label="Inclure">
+      <div class="infos">
+        <div class="nom">${a.nom.replace(/</g, "&lt;")}</div>
+        <div class="d">${a.qte > 1 ? a.qte + " × " : ""}${nbv(a.w)} W${a.tranche && a.tranche !== "base" ? " · " + a.tranche.toUpperCase() : ""} · <span class="kwh"></span></div>
+        <div class="saisies">
+          <input type="number" inputmode="decimal" step="any" data-champ="h" value="${a.h}"> h
+          × <input type="number" inputmode="numeric" step="1" min="1" data-champ="j" value="${a.j}"> j
+        </div>
+      </div>
+      <div class="droite"><span class="prix"></span><button data-suppr-app="${a.id}" aria-label="Supprimer">✕</button></div>
+    </div>`;
+  }
   zone.innerHTML = html;
+  $("blocTotal").hidden = false; $("blocCommun").hidden = false;
+  etat.appareils.forEach((a) => majLigneAppareil(a.id));
+  majTotalAppareils();
+}
+function majLigneAppareil(id) {
+  const a = etat.appareils.find((x) => x.id === id);
+  const ligne = document.querySelector(`.appareil[data-id="${id}"]`);
+  if (!a || !ligne) return;
+  const c = coutAppareil(a);
+  ligne.querySelector(".kwh").textContent = nbv(c.kwh) + " kWh";
+  ligne.querySelector(".prix").textContent = euro.format(c.ttc);
+  ligne.classList.toggle("inactif", !a.actif);
+}
+function majTotalAppareils() {
+  const actifs = etat.appareils.filter((a) => a.actif !== false);
+  let ttc = 0, kwh = 0, w = 0;
+  for (const a of actifs) { const c = coutAppareil(a); ttc += c.ttc; kwh += c.kwh; w += a.w * a.qte; }
+  const parHeure = actifs.reduce((t, a) => t + coutAppareil(a).parHeure, 0);
+  const kva = etat.params.kva || 0;
+  $("blocTotal").innerHTML = `
+    <div class="sous" style="margin:0">${actifs.length} appareil${actifs.length > 1 ? "s" : ""} coché${actifs.length > 1 ? "s" : ""} · ${nbv(kwh)} kWh</div>
+    <div class="montant">${euro.format(ttc)} <span style="font-size:15px">TTC</span></div>
+    <div class="sous" style="margin:0">Tous ensemble : ${nbv(w / 1000, 2)} kW, soit ${euro.format(parHeure)} par heure</div>
+    ${kva && w > kva * 1000 ? `<p class="msg erreur" style="margin:6px 0 0">⚠️ ${nbv(w / 1000, 2)} kW dépasse ta puissance souscrite de ${nbv(kva)} kVA : risque de disjonction si tout fonctionne en même temps (sans compter le reste de la maison).</p>` : ""}`;
 }
 
 function toutAfficher() { afficherEstimation(); afficherHistorique(); afficherCoutUnitaire(); calculerSimu(); afficherAppareils(); }
@@ -394,7 +431,7 @@ function enregistrerReference() {
 }
 
 function enregistrerParams() {
-  const champs = { prix: "pPrix", prixHP: "pPrixHP", prixHC: "pPrixHC", accise: "pAccise", abo: "pAbo", cta: "pCta", tva: "pTva", periode: "pPeriode" };
+  const champs = { kva: "pKva", prix: "pPrix", prixHP: "pPrixHP", prixHC: "pPrixHC", accise: "pAccise", abo: "pAbo", cta: "pCta", tva: "pTva", periode: "pPeriode" };
   const p = { option: $("pOption").value, avance: $("pAvance").checked };
   for (const [k, id] of Object.entries(champs)) {
     const v = num($(id));
@@ -735,7 +772,36 @@ $("btnAjoutAppareil").addEventListener("click", ajouterAppareil);
 $("listeAppareils").addEventListener("click", (e) => {
   const id = e.target.dataset.supprApp;
   if (!id) return;
+  const a = etat.appareils.find((x) => x.id === id);
+  const pos = etat.appareils.indexOf(a);
   etat.appareils = etat.appareils.filter((x) => x.id !== id);
+  sauver(); afficherAppareils();
+  toast("Appareil supprimé — toucher pour annuler", 5000, () => {
+    etat.appareils.splice(pos, 0, a); sauver(); afficherAppareils(); $("toast").hidden = true;
+  });
+});
+$("listeAppareils").addEventListener("input", (e) => {
+  const champ = e.target.dataset.champ;
+  const ligne = e.target.closest(".appareil");
+  if (!champ || !ligne) return;
+  const a = etat.appareils.find((x) => x.id === ligne.dataset.id);
+  if (champ === "actif") a.actif = e.target.checked;
+  else {
+    const v = num(e.target);
+    if (v === null || v < 0) return;
+    a[champ] = champ === "j" ? Math.max(1, v) : v;
+  }
+  sauver(); majLigneAppareil(a.id); majTotalAppareils();
+});
+$("btnCommun").addEventListener("click", () => {
+  const h = num($("hCommun"));
+  if (h === null || h < 0) return toast("Saisis un nombre d'heures");
+  etat.appareils.forEach((a) => { if (a.actif !== false) { a.h = h; a.j = 1; } });
+  sauver(); afficherAppareils();
+});
+$("btnToutCocher").addEventListener("click", () => {
+  const tous = etat.appareils.every((a) => a.actif !== false);
+  etat.appareils.forEach((a) => (a.actif = !tous));
   sauver(); afficherAppareils();
 });
 $("fichierImport").addEventListener("change", (e) => { if (e.target.files[0]) importer(e.target.files[0]); e.target.value = ""; });

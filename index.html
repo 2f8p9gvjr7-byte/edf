@@ -66,8 +66,20 @@
         <div id="coutUnitaire"></div>
       </div>
 
+      <div class="carte" id="carteAppareils">
+        <h2>Mes appareils</h2>
+        <p class="aide">Coche ceux que tu fais fonctionner et ajuste les heures : le total se recalcule.</p>
+        <div id="blocCommun" class="ligne-commun" hidden>
+          <input id="hCommun" type="number" inputmode="decimal" step="any" placeholder="Même durée pour les cochés (h)">
+          <button id="btnCommun">Appliquer</button>
+        </div>
+        <div id="listeAppareils"></div>
+        <div id="blocTotal" class="bloc-proj" style="margin-top:12px" hidden></div>
+        <button id="btnToutCocher" style="width:100%">Tout cocher / tout décocher</button>
+      </div>
       <div class="carte">
-        <h2>Simuler un appareil</h2>
+        <h2>Ajouter un appareil</h2>
+        <p class="aide">À faire une seule fois par appareil. Ensuite, tu changes juste les heures dans la liste.</p>
         <label>Nom de l'appareil
           <input id="sNom" type="text" placeholder="ex. pompe de chaudière">
         </label>
@@ -96,10 +108,6 @@
         <p id="msgSimu" class="msg"></p>
       </div>
 
-      <div class="carte">
-        <h2>Mes appareils</h2>
-        <div id="listeAppareils"></div>
-      </div>
     </section>
 
     <!-- ====== HISTORIQUE ====== -->
@@ -190,6 +198,9 @@
         </label>
         <label>CTA (€ HT/mois)
           <input id="pCta" type="number" inputmode="decimal" step="0.01">
+        </label>
+        <label>Puissance souscrite (kVA)
+          <input id="pKva" type="number" inputmode="decimal" step="1">
         </label>
         <label>TVA (%)
           <input id="pTva" type="number" inputmode="decimal" step="0.1">
