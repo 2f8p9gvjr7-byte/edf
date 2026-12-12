@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.5";
+const APP_VERSION = "1.6";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -195,22 +195,43 @@ function afficherEstimation() {
   const e = estimer();
   const zone = $("estimation");
   if (e.erreur) { zone.innerHTML = `<p class="vide">${e.erreur}</p>`; return; }
-  const moyen = e.kwh > 0 ? (e.actuel.energie + e.actuel.accise) * (1 + etat.params.tva / 100) / e.kwh : 0;
+  const k = 1 + etat.params.tva / 100;
+  const cu = e.kwh > 0 ? (e.actuel.energie + e.actuel.accise) * k / e.kwh : coutUnitaire().ttc;
+  const fixeTTC = (e.actuel.abo + e.actuel.cta) * k;
+  const consoTTC = (e.actuel.energie + e.actuel.accise) * k;
+  const joursRestants = Math.max(0, e.joursPeriode - e.jours);
+  const kwhReste = Math.max(0, e.kwhProj - e.kwh);
+  const resteTTC = Math.max(0, e.proj.ttc - e.actuel.ttc);
+  const pct = Math.min(100, (e.jours / e.joursPeriode) * 100);
+  const echeance = e.fin.toLocaleDateString("fr-FR");
+  const nomMois = e.fin.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   zone.innerHTML = `
-    <p class="sous">Du ${fmtDate(etat.reference.date)} au ${fmtDate(e.dernier.date, true)} · ${nb(e.jours, 1)} jours</p>
-    <p class="sous" style="margin:0">Facture si elle était arrêtée à ce relevé</p>
-    <div class="montant">${euro.format(e.actuel.ttc)}</div>
-    <p class="sous">${nb(e.kwh)} kWh consommés · ${nb(e.parJour, 1)} kWh/jour · ${nb(moyen, 4)} € TTC par kWh (hors abonnement)</p>
+    <p class="sous" style="margin:0 0 6px">Facture de ${nomMois} · consommation du ${fmtDate(etat.reference.date)} au ${echeance}</p>
+    <div class="avance"><span style="width:${pct}%"></span></div>
+    <p class="sous" style="margin:4px 0 12px">${nb(e.jours, 1)} jours écoulés sur ${nb(e.joursPeriode)} · encore ${nb(joursRestants, 1)} jours</p>
+
+    <div class="etape">
+      <div class="sous" style="margin:0">Encours au ${fmtDate(e.dernier.date, true)}</div>
+      <div class="montant">${euro.format(e.actuel.ttc)}</div>
+      <table class="detail">
+        <tr><td>Coût fixe${etat.params.avance ? " (déjà dû, facturé d'avance)" : ""}</td><td>${euro.format(fixeTTC)}</td></tr>
+        <tr><td>Consommation : ${nb(e.kwh)} kWh × ${nb(cu, 4)} €</td><td>${euro.format(consoTTC)}</td></tr>
+      </table>
+    </div>
+
+    <div class="etape">
+      <div class="sous" style="margin:0">Reste à venir d'ici le ${echeance}</div>
+      <div class="montant plus">+ ${euro.format(resteTTC)}</div>
+      <p class="sous" style="margin:0">${nb(joursRestants, 1)} jours × ${nb(e.parJour, 1)} kWh/jour (rythme actuel) ≈ ${nb(kwhReste)} kWh</p>
+    </div>
+
     <div class="bloc-proj">
-      <div class="sous" style="margin:0">${e.depasse
-        ? `Période dépassée. Estimation de la facture du ${e.fin.toLocaleDateString("fr-FR")} (pense à enregistrer la nouvelle facture) :`
-        : `Projection pour la facture du ${e.fin.toLocaleDateString("fr-FR")}`}</div>
+      <div class="sous" style="margin:0">${e.depasse ? `Échéance du ${echeance} dépassée : enregistre la nouvelle facture comme référence.` : `Projection à l'échéance du ${echeance}`}</div>
       <div class="montant">${euro.format(e.proj.ttc)}</div>
-      <div class="sous" style="margin:0 0 8px">≈ ${nb(e.kwhProj)} kWh sur ${nb(e.joursPeriode)} jours, au rythme actuel</div>
+      <div class="sous" style="margin:0 0 8px">≈ ${nb(e.kwhProj)} kWh sur ${nb(e.joursPeriode)} jours</div>
       ${tableauVF(e.proj, "Facture prévisionnelle")}
     </div>
-    ${tableauVF(e.actuel, "Au dernier relevé")}
-    <details><summary>Détail du montant à ce relevé</summary>${lignesDetail(e.actuel, e.kwh, etat.params.avance ? etat.params.periode : e.mois)}</details>`;
+    <details><summary>Détail de l'encours</summary>${lignesDetail(e.actuel, e.kwh, etat.params.avance ? etat.params.periode : e.mois)}</details>`;
 }
 
 function afficherHistorique() {

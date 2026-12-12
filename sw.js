@@ -1,6 +1,6 @@
 /* Service worker : appli hors ligne + mise à jour automatique.
    À chaque nouvelle version, change VERSION (et APP_VERSION dans app.js). */
-const VERSION = "1.5";
+const VERSION = "1.6";
 const CACHE = "conso-elec-" + VERSION;
 const CACHE_CDN = "conso-elec-cdn";
 const FICHIERS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
