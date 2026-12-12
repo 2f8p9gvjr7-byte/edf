@@ -68,18 +68,21 @@
 
       <div class="carte" id="carteAppareils">
         <h2>Mes appareils</h2>
-        <p class="aide">Coche ceux que tu fais fonctionner et ajuste les heures : le total se recalcule.</p>
+        <p class="aide">Saisis la durée de chaque appareil et coche ceux qui fonctionnent : le total se calcule tout seul. La puissance reste modifiable.</p>
         <div id="blocCommun" class="ligne-commun" hidden>
-          <input id="hCommun" type="number" inputmode="decimal" step="any" placeholder="Même durée pour les cochés (h)">
+          <input id="hCommun" type="number" inputmode="decimal" step="any" placeholder="Même durée pour tous (h)">
           <button id="btnCommun">Appliquer</button>
         </div>
         <div id="listeAppareils"></div>
         <div id="blocTotal" class="bloc-proj" style="margin-top:12px" hidden></div>
-        <button id="btnToutCocher" style="width:100%">Tout cocher / tout décocher</button>
+        <div class="ligne-boutons">
+          <button id="btnToutCocher">Tout cocher / décocher</button>
+          <button id="btnRaz">Durées à zéro</button>
+        </div>
       </div>
       <div class="carte">
         <h2>Ajouter un appareil</h2>
-        <p class="aide">À faire une seule fois par appareil. Ensuite, tu changes juste les heures dans la liste.</p>
+        <p class="aide">Une seule fois par appareil : la durée se saisit ensuite dans la liste.</p>
         <label>Nom de l'appareil
           <input id="sNom" type="text" placeholder="ex. pompe de chaudière">
         </label>
@@ -90,20 +93,12 @@
           <label>Quantité
             <input id="sQte" type="number" inputmode="numeric" step="1" min="1" value="1">
           </label>
-          <label>Heures d'utilisation par jour
-            <input id="sH" type="number" inputmode="decimal" step="any" placeholder="ex. 3,5">
-          </label>
-          <label>Nombre de jours
-            <input id="sJ" type="number" inputmode="numeric" step="1" min="1" value="1">
-          </label>
         </div>
-        <p class="aide">Pour une durée totale (ex. 30 h), mets 30 heures et 1 jour.</p>
         <div id="sHCBloc" hidden>
           <label>Tranche horaire
             <select id="sTranche"><option value="hp">Heures pleines</option><option value="hc">Heures creuses</option></select>
           </label>
         </div>
-        <div id="resultatSimu" class="bloc-proj"></div>
         <button id="btnAjoutAppareil" class="principal">Ajouter à ma liste</button>
         <p id="msgSimu" class="msg"></p>
       </div>

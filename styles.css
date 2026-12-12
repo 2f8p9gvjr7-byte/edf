@@ -142,9 +142,9 @@ table.vf .d { font-size: 12px; color: var(--doux); }
 .appareil { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--ligne); }
 .appareil .chk { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); }
 .appareil .nom { font-weight: 600; }
-.appareil .d { color: var(--doux); font-size: 13px; }
+.appareil .d { color: var(--doux); font-size: 13px; margin-top: 4px; }
 .appareil .saisies { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--doux); font-size: 14px; }
-.appareil .saisies input { width: 72px; margin: 0; padding: 6px 8px; font-size: 17px; }
+.appareil .saisies input { width: 84px; margin: 0; padding: 6px 8px; font-size: 17px; }
 .appareil .droite { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .appareil .prix { font-weight: 700; white-space: nowrap; }
 .appareil button { padding: 6px 10px; font-size: 13px; border-color: var(--ligne); color: var(--doux); }

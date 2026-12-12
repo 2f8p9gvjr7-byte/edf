@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.4";
+const APP_VERSION = "1.5";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -35,7 +35,7 @@ function charger() {
       params: Object.assign({}, DEFAUT.params, d.params || {}),
       reference: d.reference || null,
       releves: Array.isArray(d.releves) ? d.releves : [],
-      appareils: Array.isArray(d.appareils) ? d.appareils : []
+      appareils: (Array.isArray(d.appareils) ? d.appareils : []).map((a) => Object.assign(a, { h: (a.h || 0) * (a.j || 1), j: 1 }))
     };
   } catch (e) {
     return structuredClone(DEFAUT);
@@ -304,36 +304,23 @@ function afficherCoutUnitaire() {
   $("sHCBloc").hidden = !hphc();
 }
 
-function lireSimu() {
-  return {
-    nom: $("sNom").value.trim(),
-    w: num($("sW")), qte: num($("sQte")) || 1, h: num($("sH")), j: num($("sJ")) || 1,
-    tranche: hphc() ? $("sTranche").value : "base"
-  };
-}
-function calculerSimu() {
-  const a = lireSimu();
-  const zone = $("resultatSimu");
-  if (!a.w || !a.h) { zone.innerHTML = `<p class="vide">Saisis la puissance et la durée.</p>`; return; }
-  const c = coutAppareil(a);
-  const cu = coutUnitaire(a.tranche);
-  zone.innerHTML = `
-    <div class="sous" style="margin:0">${nbv(a.w * a.qte / 1000, 3)} kW × ${nbv(a.h * a.j)} h = ${nbv(c.kwh)} kWh × ${nb(cu.ttc, 4)} €</div>
-    <div class="montant">${euro.format(c.ttc)} <span style="font-size:15px">TTC</span></div>
-    <div class="sous" style="margin:0">${euro.format(c.parHeure)} par heure d'utilisation${a.j > 1 ? ` · ${euro.format(c.ttc / a.j)} par jour` : ""}</div>`;
-}
 function ajouterAppareil() {
-  const a = lireSimu();
-  if (!a.w || !a.h) return msg("msgSimu", "Saisis la puissance et la durée.", "erreur");
-  a.nom = a.nom || `Appareil ${nb(a.w)} W`;
-  a.id = Date.now().toString(36);
-  a.actif = true;
+  const w = num($("sW"));
+  if (!w || w <= 0) return msg("msgSimu", "Saisis la puissance de l'appareil.", "erreur");
+  const a = {
+    id: Date.now().toString(36),
+    nom: $("sNom").value.trim() || `Appareil ${nbv(w)} W`,
+    w, qte: Math.max(1, Math.round(num($("sQte")) || 1)), h: 0, j: 1,
+    tranche: hphc() ? $("sTranche").value : "base",
+    actif: true
+  };
   etat.appareils.push(a);
   sauver();
-  $("sNom").value = ""; $("sW").value = ""; $("sH").value = ""; $("sQte").value = 1; $("sJ").value = 1;
-  calculerSimu();
+  $("sNom").value = ""; $("sW").value = ""; $("sQte").value = 1;
   afficherAppareils();
-  msg("msgSimu", "Ajouté à ta liste.");
+  msg("msgSimu", "Ajouté : saisis sa durée dans la liste.");
+  const champ = document.querySelector(`.appareil[data-id="${a.id}"] input[data-champ="h"]`);
+  if (champ) { champ.scrollIntoView({ behavior: "smooth", block: "center" }); }
 }
 function afficherAppareils() {
   const zone = $("listeAppareils");
@@ -349,11 +336,11 @@ function afficherAppareils() {
       <input type="checkbox" class="chk" data-champ="actif" ${a.actif ? "checked" : ""} aria-label="Inclure">
       <div class="infos">
         <div class="nom">${a.nom.replace(/</g, "&lt;")}</div>
-        <div class="d">${a.qte > 1 ? a.qte + " × " : ""}${nbv(a.w)} W${a.tranche && a.tranche !== "base" ? " · " + a.tranche.toUpperCase() : ""} · <span class="kwh"></span></div>
         <div class="saisies">
-          <input type="number" inputmode="decimal" step="any" data-champ="h" value="${a.h}"> h
-          × <input type="number" inputmode="numeric" step="1" min="1" data-champ="j" value="${a.j}"> j
+          <input type="number" inputmode="decimal" step="any" data-champ="w" value="${a.w}"> W${a.qte > 1 ? " × " + a.qte : ""}
+          <input type="number" inputmode="decimal" step="any" data-champ="h" value="${a.h || ""}" placeholder="0"> h
         </div>
+        <div class="d"><span class="kwh"></span>${a.tranche && a.tranche !== "base" ? " · " + a.tranche.toUpperCase() : ""}</div>
       </div>
       <div class="droite"><span class="prix"></span><button data-suppr-app="${a.id}" aria-label="Supprimer">✕</button></div>
     </div>`;
@@ -379,13 +366,13 @@ function majTotalAppareils() {
   const parHeure = actifs.reduce((t, a) => t + coutAppareil(a).parHeure, 0);
   const kva = etat.params.kva || 0;
   $("blocTotal").innerHTML = `
-    <div class="sous" style="margin:0">${actifs.length} appareil${actifs.length > 1 ? "s" : ""} coché${actifs.length > 1 ? "s" : ""} · ${nbv(kwh)} kWh</div>
+    <div class="sous" style="margin:0">Montant total · ${actifs.length} appareil${actifs.length > 1 ? "s" : ""} coché${actifs.length > 1 ? "s" : ""} · ${nbv(kwh)} kWh</div>
     <div class="montant">${euro.format(ttc)} <span style="font-size:15px">TTC</span></div>
     <div class="sous" style="margin:0">Tous ensemble : ${nbv(w / 1000, 2)} kW, soit ${euro.format(parHeure)} par heure</div>
     ${kva && w > kva * 1000 ? `<p class="msg erreur" style="margin:6px 0 0">⚠️ ${nbv(w / 1000, 2)} kW dépasse ta puissance souscrite de ${nbv(kva)} kVA : risque de disjonction si tout fonctionne en même temps (sans compter le reste de la maison).</p>` : ""}`;
 }
 
-function toutAfficher() { afficherEstimation(); afficherHistorique(); afficherCoutUnitaire(); calculerSimu(); afficherAppareils(); }
+function toutAfficher() { afficherEstimation(); afficherHistorique(); afficherCoutUnitaire(); afficherAppareils(); }
 
 /* ------------------------------------------------------------------
    Actions
@@ -767,7 +754,6 @@ $("pOption").addEventListener("change", () => {
   $("pHPHCBloc").hidden = $("pOption").value !== "hphc";
 });
 $("btnExport").addEventListener("click", exporter);
-["sW", "sQte", "sH", "sJ", "sTranche"].forEach((id) => $(id).addEventListener("input", calculerSimu));
 $("btnAjoutAppareil").addEventListener("click", ajouterAppareil);
 $("listeAppareils").addEventListener("click", (e) => {
   const id = e.target.dataset.supprApp;
@@ -789,7 +775,7 @@ $("listeAppareils").addEventListener("input", (e) => {
   else {
     const v = num(e.target);
     if (v === null || v < 0) return;
-    a[champ] = champ === "j" ? Math.max(1, v) : v;
+    a[champ] = v;
   }
   sauver(); majLigneAppareil(a.id); majTotalAppareils();
 });
@@ -798,6 +784,14 @@ $("btnCommun").addEventListener("click", () => {
   if (h === null || h < 0) return toast("Saisis un nombre d'heures");
   etat.appareils.forEach((a) => { if (a.actif !== false) { a.h = h; a.j = 1; } });
   sauver(); afficherAppareils();
+});
+$("btnRaz").addEventListener("click", () => {
+  const avant = etat.appareils.map((a) => a.h);
+  etat.appareils.forEach((a) => (a.h = 0));
+  sauver(); afficherAppareils();
+  toast("Durées remises à zéro — toucher pour annuler", 5000, () => {
+    etat.appareils.forEach((a, i) => (a.h = avant[i])); sauver(); afficherAppareils(); $("toast").hidden = true;
+  });
 });
 $("btnToutCocher").addEventListener("click", () => {
   const tous = etat.appareils.every((a) => a.actif !== false);
