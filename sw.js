@@ -1,10 +1,10 @@
 /* Service worker : appli hors ligne + mise à jour automatique.
    À chaque nouvelle version, change VERSION (et APP_VERSION dans app.js). */
-const VERSION = "1.6";
+const VERSION = "1.7";
 const CACHE = "conso-elec-" + VERSION;
 const CACHE_CDN = "conso-elec-cdn";
 const FICHIERS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
-  "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
+  "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting()));
