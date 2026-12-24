@@ -245,7 +245,11 @@
         </div>
         <div id="fPhotoZone" hidden>
           <p id="fEtape" class="etape-photo"></p>
-          <canvas id="fCanvas"></canvas>
+          <div class="photo-cadre">
+            <canvas id="fCanvas"></canvas>
+            <div id="fConsigne" class="consigne"></div>
+          </div>
+          <button id="fSansZoom" style="width:100%;margin-top:8px">Le cadran est déjà assez grand</button>
           <div class="ligne-boutons" style="margin-top:8px">
             <button id="fAnnulerPoint">↶ Annuler le point</button>
             <button id="fRecommencer">Recommencer</button>

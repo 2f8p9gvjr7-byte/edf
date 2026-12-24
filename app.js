@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "2.1";
+const APP_VERSION = "2.2";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -1068,7 +1068,7 @@ function fEnregistrerParams() {
 }
 
 /* Lecture de la jauge sur photo : 4 touches (pivot, 0, dernière graduation, pointe) */
-const fPhotoEtat = { img: null, pts: [], vignette: null };
+const fPhotoEtat = { img: null, pts: [], vignette: null, zoom: null, phaseZoom: true };
 const ETAPES = [
   ["Touche le centre de l'aiguille (le pivot)", "#2f7de1"],
   ["Touche la graduation 0", "#1d9a52"],
@@ -1081,20 +1081,34 @@ async function fOuvrirPhoto(fichier) {
   } catch (e) {
     fPhotoEtat.img = await createImageBitmap(fichier);
   }
-  fPhotoEtat.pts = []; fPhotoEtat.vignette = null;
-  const c = $("fCanvas");
-  const max = 1400;
-  const k = Math.min(1, max / Math.max(fPhotoEtat.img.width, fPhotoEtat.img.height));
-  c.width = Math.round(fPhotoEtat.img.width * k); c.height = Math.round(fPhotoEtat.img.height * k);
+  fPhotoEtat.pts = []; fPhotoEtat.vignette = null; fPhotoEtat.zoom = null; fPhotoEtat.phaseZoom = true;
+  fTaillerCanvas();
   $("fPhotoZone").hidden = false;
   fDessiner();
-  $("fPhotoZone").scrollIntoView({ behavior: "smooth", block: "start" });
+  const y = $("fPhotoZone").getBoundingClientRect().top + window.scrollY - 70;
+  window.scrollTo({ top: y, behavior: "smooth" });
 }
-function fFermerPhoto() { $("fPhotoZone").hidden = true; fPhotoEtat.img = null; fPhotoEtat.pts = []; fPhotoEtat.vignette = null; }
+function fTaillerCanvas() {
+  const c = $("fCanvas"), img = fPhotoEtat.img, z = fPhotoEtat.zoom;
+  if (z) { c.width = c.height = Math.round(Math.min(1200, Math.max(600, z.s))); return; }
+  const k = Math.min(1, 1400 / Math.max(img.width, img.height));
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+}
+function fFermerPhoto() { $("fPhotoZone").hidden = true; Object.assign(fPhotoEtat, { img: null, pts: [], vignette: null, zoom: null, phaseZoom: true }); }
 
+function fConsigne(texte, couleur) {
+  $("fEtape").textContent = texte; $("fEtape").style.color = couleur;
+  $("fConsigne").textContent = texte; $("fConsigne").style.background = couleur;
+}
 function fDessiner() {
-  const c = $("fCanvas"), ctx = c.getContext("2d"), pts = fPhotoEtat.pts;
-  ctx.drawImage(fPhotoEtat.img, 0, 0, c.width, c.height);
+  const c = $("fCanvas"), ctx = c.getContext("2d"), pts = fPhotoEtat.pts, img = fPhotoEtat.img, z = fPhotoEtat.zoom;
+  if (z) ctx.drawImage(img, z.x, z.y, z.s, z.s, 0, 0, c.width, c.height);
+  else ctx.drawImage(img, 0, 0, c.width, c.height);
+  $("fSansZoom").hidden = !fPhotoEtat.phaseZoom;
+  if (fPhotoEtat.phaseZoom) {
+    fConsigne("Touche le cadran pour l'agrandir", "#0f6b5c");
+    return;
+  }
   const r = Math.max(6, c.width / 70);
   if (pts[0]) {
     ctx.lineWidth = Math.max(2, c.width / 300);
@@ -1110,20 +1124,19 @@ function fDessiner() {
   const n = pts.length;
   const grad = F().params.grad;
   if (n < 4) {
-    $("fEtape").textContent = `${n + 1}/4 · ` + (n === 2 ? `Touche la dernière graduation (${nbv(grad)})` : ETAPES[n][0]);
-    $("fEtape").style.color = ETAPES[n][1];
+    fConsigne(`${n + 1}/4 · ` + (n === 2 ? `Touche la dernière graduation (${nbv(grad)})` : ETAPES[n][0]), ETAPES[n][1]);
+    fPhotoEtat.vignette = null;
   } else {
     const val = fCalculerLecture();
     $("fH").value = Math.round(val * 10) / 10;
-    $("fEtape").textContent = `Lecture calculée : ${nbv(val, 1)} → ≈ ${nb(fVolume(val))} L. Vérifie puis enregistre.`;
-    $("fEtape").style.color = "var(--accent)";
-    // vignette de contrôle centrée sur le cadran
+    fConsigne(`✓ Lecture : ${nbv(val, 1)} → ≈ ${nb(fVolume(val))} L. Vérifie puis enregistre.`, "#0f6b5c");
     const v = document.createElement("canvas");
     const cote = 220;
     const rayon = Math.max(...pts.slice(1).map((q) => Math.hypot(q.x - pts[0].x, q.y - pts[0].y))) * 1.35;
     v.width = v.height = cote;
     v.getContext("2d").drawImage(c, pts[0].x - rayon, pts[0].y - rayon, 2 * rayon, 2 * rayon, 0, 0, cote, cote);
     fPhotoEtat.vignette = v.toDataURL("image/jpeg", 0.6);
+    setTimeout(() => $("fH").scrollIntoView({ behavior: "smooth", block: "center" }), 400);
   }
 }
 function fCalculerLecture() {
@@ -1139,11 +1152,31 @@ function fCalculerLecture() {
 $("fCanvas").addEventListener("click", (e) => {
   if (!fPhotoEtat.img || fPhotoEtat.pts.length >= 4) return;
   const c = $("fCanvas"), r = c.getBoundingClientRect();
-  fPhotoEtat.pts.push({ x: (e.clientX - r.left) * (c.width / r.width), y: (e.clientY - r.top) * (c.height / r.height) });
+  const x = (e.clientX - r.left) * (c.width / r.width), y = (e.clientY - r.top) * (c.height / r.height);
+  if (fPhotoEtat.phaseZoom) {
+    const img = fPhotoEtat.img, k = img.width / c.width;
+    const s = Math.round(0.6 * Math.min(img.width, img.height));
+    const cx = x * k, cy = y * k;
+    fPhotoEtat.zoom = { s, x: Math.min(img.width - s, Math.max(0, cx - s / 2)), y: Math.min(img.height - s, Math.max(0, cy - s / 2)) };
+    fPhotoEtat.phaseZoom = false;
+    fTaillerCanvas(); fDessiner();
+    return;
+  }
+  fPhotoEtat.pts.push({ x, y });
   fDessiner();
 });
-$("fAnnulerPoint").addEventListener("click", () => { fPhotoEtat.pts.pop(); fPhotoEtat.vignette = null; if (fPhotoEtat.img) fDessiner(); });
-$("fRecommencer").addEventListener("click", () => { fPhotoEtat.pts = []; fPhotoEtat.vignette = null; if (fPhotoEtat.img) fDessiner(); });
+$("fSansZoom").addEventListener("click", () => { fPhotoEtat.phaseZoom = false; fPhotoEtat.zoom = null; fTaillerCanvas(); fDessiner(); });
+$("fAnnulerPoint").addEventListener("click", () => {
+  if (!fPhotoEtat.img) return;
+  if (fPhotoEtat.pts.length) fPhotoEtat.pts.pop();
+  else { fPhotoEtat.zoom = null; fPhotoEtat.phaseZoom = true; fTaillerCanvas(); }
+  fDessiner();
+});
+$("fRecommencer").addEventListener("click", () => {
+  if (!fPhotoEtat.img) return;
+  Object.assign(fPhotoEtat, { pts: [], vignette: null, zoom: null, phaseZoom: true });
+  fTaillerCanvas(); fDessiner();
+});
 ["fPhotoCam", "fPhotoGal"].forEach((id) => $(id).addEventListener("change", (e) => {
   if (e.target.files[0]) fOuvrirPhoto(e.target.files[0]).catch(() => toast("Impossible d'ouvrir la photo"));
   e.target.value = "";
