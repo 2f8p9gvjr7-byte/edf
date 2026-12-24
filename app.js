@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.7";
+const APP_VERSION = "2.1";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -21,8 +21,32 @@ const DEFAUT = {
   },
   reference: { date: "2026-12-09", index: 8144 },   // { date:"YYYY-MM-DD", index, indexHP, indexHC }
   releves: [],       // { id, date:"YYYY-MM-DDTHH:MM", index, indexHP, indexHC }
-  appareils: []      // { id, nom, w, qte, h, j, tranche }
+  appareils: [],     // { id, nom, w, qte, h, j, tranche }
+  fioul: {
+    params: { capacite: 1500, unite: "hauteur", mult: 10, forme: "rect", hPlein: 136.2, grad: 200, paliers: [400, 450, 500], prix: null, estime: 20, cal21: true },
+    pleins: [{ id: "p3", date: "2026-12-23T09:00", litres: null, montant: null, pleine: true, hApres: null }],
+    releves: []      // { id, date, h, photo }
+  }
 };
+function fusionFioul(f) {
+  const d = structuredClone(DEFAUT.fioul);
+  if (!f) return d;
+  // la version 1.8 supposait une jauge en cm et une cuve pleine : on reprend les nouveaux réglages
+  if (f.params && !f.params.unite) {
+    f.params = Object.assign({}, f.params, { unite: "litres", mult: 10, estime: 20 });
+    if (Array.isArray(f.pleins)) f.pleins = f.pleins.map((x) => (x.id === "p1" ? d.pleins[0] : x));
+  }
+  // 2.1 : la jauge mesure une hauteur en cm ; cuve pleine le 23/12 (dit par le livreur)
+  if (f.params && !f.params.cal21) {
+    f.params = Object.assign({}, f.params, { unite: "hauteur", forme: "rect", hPlein: 136.2, cal21: true });
+    if (Array.isArray(f.pleins)) f.pleins = f.pleins.map((x) => (["p1", "p2"].includes(x.id) ? Object.assign({}, x, { pleine: true, date: "2026-12-23T09:00" }) : x));
+  }
+  return {
+    params: Object.assign(d.params, f.params || {}),
+    pleins: Array.isArray(f.pleins) ? f.pleins : d.pleins,
+    releves: Array.isArray(f.releves) ? f.releves : []
+  };
+}
 
 let etat = charger();
 
@@ -35,7 +59,8 @@ function charger() {
       params: Object.assign({}, DEFAUT.params, d.params || {}),
       reference: d.reference || null,
       releves: Array.isArray(d.releves) ? d.releves : [],
-      appareils: (Array.isArray(d.appareils) ? d.appareils : []).map((a) => Object.assign(a, { h: (a.h || 0) * (a.j || 1), j: 1 }))
+      appareils: (Array.isArray(d.appareils) ? d.appareils : []).map((a) => Object.assign(a, { h: (a.h || 0) * (a.j || 1), j: 1 })),
+      fioul: fusionFioul(d.fioul)
     };
   } catch (e) {
     return structuredClone(DEFAUT);
@@ -485,8 +510,8 @@ function importer(f) {
     try {
       const d = JSON.parse(lecteur.result);
       if (!d.params || !Array.isArray(d.releves)) throw new Error();
-      etat = { params: Object.assign({}, DEFAUT.params, d.params), reference: d.reference || null, releves: d.releves, appareils: Array.isArray(d.appareils) ? d.appareils : [] };
-      sauver(); remplirFormulaires(); toutAfficher();
+      etat = { params: Object.assign({}, DEFAUT.params, d.params), reference: d.reference || null, releves: d.releves, appareils: Array.isArray(d.appareils) ? d.appareils : [], fioul: fusionFioul(d.fioul) };
+      sauver(); remplirFormulaires(); toutAfficher(); fRemplir(); fToutAfficher();
       toast("Données importées");
     } catch (e) { toast("Fichier non reconnu"); }
   };
@@ -839,6 +864,321 @@ $("version").textContent = "v" + APP_VERSION;
 $("rDate").value = maintenantLocal();
 remplirFormulaires();
 toutAfficher();
+
+/* ------------------------------------------------------------------
+   FIOUL : cuve, lectures de jauge, consommation, réapprovisionnement
+------------------------------------------------------------------- */
+const F = () => etat.fioul;
+
+// Part du volume selon la hauteur relative x (0 à 1)
+function fractionVolume(x, forme) {
+  x = Math.min(1, Math.max(0, x));
+  if (forme === "cyl") {             // cylindre couché : segment de cercle
+    const u = 1 - 2 * x;
+    return (Math.acos(u) - u * Math.sqrt(1 - u * u)) / Math.PI;
+  }
+  return x;                          // parois droites (rectangulaire ou cylindre debout)
+}
+function fVolume(h) {
+  const p = F().params;
+  if (p.unite === "litres") return h * (p.mult || 1);
+  return p.capacite * fractionVolume(h / p.hPlein, p.forme);
+}
+function fPrixLitre() {
+  const plein = fDernierPlein();
+  if (plein && plein.litres && plein.montant) return plein.montant / plein.litres;
+  return F().params.prix || null;
+}
+function fDernierPlein() {
+  return [...F().pleins].sort((a, b) => versDate(b.date) - versDate(a.date))[0] || null;
+}
+function fEstimer() {
+  const p = F().params;
+  const plein = fDernierPlein();
+  if (!plein) return { erreur: "Enregistre ta dernière livraison (onglet Cuve & plein)." };
+  const dPlein = versDate(plein.date);
+  const apres = F().releves.filter((r) => versDate(r.date) > dPlein).sort((a, b) => versDate(a.date) - versDate(b.date));
+  if (!apres.length) return { plein, sansLecture: true };
+  const der = apres[apres.length - 1];
+  const vNow = fVolume(der.h);
+  // Niveau juste après la livraison : lu, cuve pleine, ou reconstitué depuis la 1re lecture
+  let vRef, refEstimee = false;
+  if (plein.hApres != null) vRef = fVolume(plein.hApres);
+  else if (plein.pleine) vRef = p.capacite;
+  else {
+    const prem = apres[0];
+    const jAvant = (versDate(prem.date) - dPlein) / JOUR;
+    const premieres = apres.length >= 2 ? (fVolume(apres[0].h) - vNow) / ((versDate(der.date) - versDate(prem.date)) / JOUR || 1) : 0;
+    const rythme = apres.length >= 2 && premieres > 0 && (versDate(der.date) - versDate(prem.date)) / JOUR >= 1.5 ? premieres : (p.estime || 0);
+    vRef = fVolume(prem.h) + rythme * jAvant;
+    refEstimee = true;
+  }
+  const conso = Math.max(0, vRef - vNow);
+  const jours = (versDate(der.date) - dPlein) / JOUR;
+  const jMesure = apres.length >= 2 ? (versDate(der.date) - versDate(apres[0].date)) / JOUR : 0;
+  const mesure = !refEstimee ? jours >= 1.5 && conso > 0 : jMesure >= 1.5 && fVolume(apres[0].h) > vNow;
+  const parJour = mesure ? (refEstimee ? (fVolume(apres[0].h) - vNow) / jMesure : conso / jours) : (p.estime || 0);
+  const prix = fPrixLitre();
+  const paliers = (p.paliers || []).filter((x) => x > 0).sort((a, b) => a - b).map((litres) => {
+    const reste = litres - conso;
+    const date = reste <= 0 ? null : (parJour > 0 ? new Date(versDate(der.date).getTime() + (reste / parJour) * JOUR) : undefined);
+    return { litres, date, montant: prix ? litres * prix : null, depasse: reste <= 0 };
+  });
+  return { plein, der, vRef, refEstimee, vNow, conso, jours, parJour, mesure, prix, paliers };
+}
+
+function fAfficherResume() {
+  const p = F().params;
+  const e = fEstimer();
+  const z = $("fResume");
+  if (e.erreur) { z.innerHTML = `<p class="vide">${e.erreur}</p>`; return; }
+  if (e.sansLecture) { z.innerHTML = `<p class="vide">Livraison du ${fmtDate(e.plein.date)} enregistrée. Fais une lecture de la jauge pour voir le niveau.</p>`; return; }
+  const pct = (e.vNow / p.capacite) * 100;
+  const prix = e.prix;
+  const d = (x) => x.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  let html = `
+    <div class="cuve-visu">
+      <div class="cuve"><span style="height:${Math.min(100, pct)}%"></span><b>${nb(pct)} %</b></div>
+      <div style="flex:1">
+        <div class="sous" style="margin:0">Consommé depuis la livraison du ${fmtDate(e.plein.date)}</div>
+        <div class="montant" style="margin:0 0 6px">${nb(e.conso)} L${e.refEstimee ? "<small style='font-size:14px'> ≈</small>" : ""}</div>
+        <div class="sous" style="margin:0">Reste dans la cuve</div>
+        <div style="font-size:22px;font-weight:700">${nb(e.vNow)} L</div>
+      </div>
+    </div>
+    <table class="detail">
+      <tr><td>Rythme ${e.mesure ? "mesuré" : "estimé (réglage)"}</td><td>${nbv(e.parJour, 1)} L/jour</td></tr>
+      <tr><td>Prix du litre</td><td>${prix ? nbv(prix, 3) + " € TTC" : "à renseigner"}</td></tr>
+      ${prix ? `<tr><td>Fioul consommé depuis la livraison</td><td>${euro.format(e.conso * prix)}</td></tr>
+      <tr><td>Coût du chauffage</td><td>${euro.format(e.parJour * prix)}/j · ${euro.format(e.parJour * prix * 30)}/mois</td></tr>` : ""}
+      <tr><td>Dernière lecture</td><td>jauge ${nbv(e.der.h, 1)} · ${fmtDate(e.der.date, true)}</td></tr>
+    </table>
+    <div class="bloc-proj" style="margin-top:12px">
+      <div class="sous" style="margin:0">Si tu fais livrer maintenant</div>
+      <div class="montant">${prix ? euro.format(e.conso * prix) : nb(e.conso) + " L"}</div>
+      <div class="sous" style="margin:0">${prix ? nb(e.conso) + " L " : ""}pour revenir au niveau de la dernière livraison</div>
+    </div>`;
+  if (e.paliers.length) {
+    html += `<table class="detail vf" style="margin-top:4px">
+      <tr class="entete-vf"><td>Prochaine livraison</td><td>Date</td><td>Montant</td></tr>
+      ${e.paliers.map((q) => `<tr><td>après ${nb(q.litres)} L consommés</td>
+        <td>${q.depasse ? "atteint" : q.date ? d(q.date) : "—"}</td>
+        <td>${q.montant != null ? euro.format(q.montant) : "—"}</td></tr>`).join("")}
+    </table>`;
+  }
+  const notes = [];
+  if (e.refEstimee) notes.push(`Niveau juste après la livraison reconstitué (≈ ${nb(e.vRef)} L) : note la jauge juste après la prochaine livraison pour un consommé exact.`);
+  if (!e.mesure) notes.push(`Dates calculées avec ta consommation estimée (${nbv(p.estime, 1)} L/jour) en attendant 2 jours de lectures.`);
+  if (!prix) notes.push("Ajoute le montant et les litres de la livraison (onglet Cuve & plein), ou un prix du litre, pour voir les montants.");
+  html += notes.map((t) => `<p class="aide" style="margin:8px 0 0">${t}</p>`).join("");
+  z.innerHTML = html;
+}
+
+function fAfficherSuivi() {
+  const p = F().params;
+  const evts = [
+    ...F().pleins.map((x) => ({ t: "plein", d: versDate(x.date), x })),
+    ...F().releves.map((x) => ({ t: "lect", d: versDate(x.date), x }))
+  ].sort((a, b) => b.d - a.d);
+  let html = "";
+  for (const ev of evts) {
+    if (ev.t === "plein") {
+      const x = ev.x;
+      html += `<div class="releve ref"><div><div>⛽ Plein${x.litres ? ` · ${nb(x.litres)} L` : ""}${x.montant ? ` · ${euro.format(x.montant)}` : ""}</div>
+        <div class="d">${fmtDate(x.date, true)}${x.pleine ? " · cuve pleine" : ""}</div></div>
+        <button data-fsuppr-plein="${x.id}">Supprimer</button></div>`;
+    } else {
+      const x = ev.x;
+      html += `<div class="releve"><div style="display:flex;gap:10px;align-items:center">
+        ${x.photo ? `<img class="vignette" src="${x.photo}" alt="">` : ""}
+        <div><div>${nb(fVolume(x.h))} L · jauge ${nbv(x.h, 1)}</div><div class="d">${fmtDate(x.date, true)}</div></div></div>
+        <button data-fsuppr-lect="${x.id}">Supprimer</button></div>`;
+    }
+  }
+  $("fListe").innerHTML = html || `<p class="vide">Rien pour l'instant.</p>`;
+
+  // Graphique du volume dans le temps
+  const pts = evts.slice().reverse().map((ev) => ({
+    d: ev.d,
+    v: ev.t === "plein" ? (ev.x.pleine ? p.capacite : (ev.x.hApres != null ? fVolume(ev.x.hApres) : null)) : fVolume(ev.x.h)
+  })).filter((q) => q.v != null);
+  const zone = $("fGraphique");
+  if (pts.length < 2) { zone.innerHTML = `<p class="vide">Le graphique apparaîtra après quelques lectures.</p>`; return; }
+  const W = 340, H = 170, g = 30, b = 20, h0 = 10;
+  const t0 = pts[0].d, t1 = pts[pts.length - 1].d, dt = Math.max(1, t1 - t0);
+  const X = (d) => g + ((d - t0) / dt) * (W - g - 8);
+  const Y = (v) => h0 + (1 - v / p.capacite) * (H - b - h0);
+  const ligne = pts.map((q, i) => `${i ? "L" : "M"}${X(q.d).toFixed(1)},${Y(q.v).toFixed(1)}`).join(" ");
+  zone.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+    <text x="2" y="${Y(p.capacite) + 4}">${nb(p.capacite)}</text><text x="2" y="${Y(0)}">0</text>
+    <path d="${ligne}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+    ${pts.map((q) => `<circle cx="${X(q.d)}" cy="${Y(q.v)}" r="3" fill="var(--accent)"/>`).join("")}
+    <text x="${g}" y="${H - 4}">${t0.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}</text>
+    <text x="${W - 8}" y="${H - 4}" text-anchor="end">${t1.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}</text>
+  </svg>`;
+}
+
+function fRemplir() {
+  const p = F().params;
+  $("cCap").value = p.capacite; $("cForme").value = p.forme; $("cHPlein").value = p.hPlein;
+  $("cGrad").value = p.grad; $("cPaliers").value = (p.paliers || []).join(", "); $("cPrix").value = p.prix ?? "";
+  $("cUnite").value = p.unite; $("cMult").value = p.mult; $("cEstime").value = p.estime ?? "";
+  fBasculerUnite();
+  $("fDate").value = maintenantLocal(); $("lDate").value = maintenantLocal();
+}
+function fToutAfficher() { fAfficherResume(); fAfficherSuivi(); }
+
+function fEnregistrerLecture() {
+  const h = num($("fH"));
+  if (h === null || h < 0) return msg("fMsg", "Saisis la lecture de la jauge (ou prends une photo).", "erreur");
+  const r = { id: Date.now().toString(36), date: $("fDate").value || maintenantLocal(), h, photo: fPhotoEtat.vignette || null };
+  F().releves.push(r);
+  // ne garder les photos que pour les 30 dernières lectures (place limitée sur le téléphone)
+  const tri = [...F().releves].sort((a, b) => versDate(b.date) - versDate(a.date));
+  tri.slice(30).forEach((x) => { x.photo = null; });
+  sauver();
+  $("fH").value = ""; $("fDate").value = maintenantLocal();
+  fFermerPhoto();
+  msg("fMsg", `Lecture enregistrée : ${nb(fVolume(h))} L dans la cuve.`);
+  fToutAfficher();
+  $("fResume").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function fEnregistrerPlein() {
+  const litres = num($("lLitres")), montant = num($("lMontant")), hApres = num($("lH"));
+  const pleine = $("lPleine").checked;
+  if (!pleine && hApres === null) return msg("lMsg", "Si la cuve n'est pas pleine, indique la lecture de la jauge juste après.", "erreur");
+  F().pleins.push({ id: Date.now().toString(36), date: $("lDate").value || maintenantLocal(), litres, montant, pleine, hApres });
+  if (pleine && hApres !== null && hApres > 0 && F().params.unite !== "litres") { F().params.hPlein = hApres; $("cHPlein").value = hApres; }
+  sauver();
+  ["lLitres", "lMontant", "lH"].forEach((id) => ($(id).value = ""));
+  msg("lMsg", "Livraison enregistrée.");
+  fToutAfficher();
+}
+
+function fEnregistrerParams() {
+  const p = F().params;
+  const v = (id) => num($(id));
+  const unite = $("cUnite").value;
+  if (!(v("cCap") > 0) || !(v("cGrad") > 0) || (unite === "litres" ? !(v("cMult") > 0) : !(v("cHPlein") > 0))) return msg("cMsg", "Certains champs obligatoires sont vides.", "erreur");
+  Object.assign(p, { capacite: v("cCap"), unite, mult: v("cMult") || p.mult, forme: $("cForme").value, hPlein: v("cHPlein") || p.hPlein, grad: v("cGrad"), paliers: $("cPaliers").value.split(/[;, ]+/).map((x) => parseFloat(x.replace(",", "."))).filter((x) => x > 0), prix: v("cPrix"), estime: v("cEstime") ?? 0 });
+  sauver();
+  msg("cMsg", "Paramètres enregistrés.");
+  fToutAfficher();
+}
+
+/* Lecture de la jauge sur photo : 4 touches (pivot, 0, dernière graduation, pointe) */
+const fPhotoEtat = { img: null, pts: [], vignette: null };
+const ETAPES = [
+  ["Touche le centre de l'aiguille (le pivot)", "#2f7de1"],
+  ["Touche la graduation 0", "#1d9a52"],
+  [null, "#e08a1a"],
+  ["Touche la pointe de l'aiguille", "#d93a2b"]
+];
+async function fOuvrirPhoto(fichier) {
+  try {
+    fPhotoEtat.img = await createImageBitmap(fichier, { imageOrientation: "from-image" });
+  } catch (e) {
+    fPhotoEtat.img = await createImageBitmap(fichier);
+  }
+  fPhotoEtat.pts = []; fPhotoEtat.vignette = null;
+  const c = $("fCanvas");
+  const max = 1400;
+  const k = Math.min(1, max / Math.max(fPhotoEtat.img.width, fPhotoEtat.img.height));
+  c.width = Math.round(fPhotoEtat.img.width * k); c.height = Math.round(fPhotoEtat.img.height * k);
+  $("fPhotoZone").hidden = false;
+  fDessiner();
+  $("fPhotoZone").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function fFermerPhoto() { $("fPhotoZone").hidden = true; fPhotoEtat.img = null; fPhotoEtat.pts = []; fPhotoEtat.vignette = null; }
+
+function fDessiner() {
+  const c = $("fCanvas"), ctx = c.getContext("2d"), pts = fPhotoEtat.pts;
+  ctx.drawImage(fPhotoEtat.img, 0, 0, c.width, c.height);
+  const r = Math.max(6, c.width / 70);
+  if (pts[0]) {
+    ctx.lineWidth = Math.max(2, c.width / 300);
+    pts.slice(1).forEach((q, i) => {
+      ctx.strokeStyle = ETAPES[i + 1][1];
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); ctx.lineTo(q.x, q.y); ctx.stroke();
+    });
+  }
+  pts.forEach((q, i) => {
+    ctx.fillStyle = ETAPES[i][1]; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+  });
+  const n = pts.length;
+  const grad = F().params.grad;
+  if (n < 4) {
+    $("fEtape").textContent = `${n + 1}/4 · ` + (n === 2 ? `Touche la dernière graduation (${nbv(grad)})` : ETAPES[n][0]);
+    $("fEtape").style.color = ETAPES[n][1];
+  } else {
+    const val = fCalculerLecture();
+    $("fH").value = Math.round(val * 10) / 10;
+    $("fEtape").textContent = `Lecture calculée : ${nbv(val, 1)} → ≈ ${nb(fVolume(val))} L. Vérifie puis enregistre.`;
+    $("fEtape").style.color = "var(--accent)";
+    // vignette de contrôle centrée sur le cadran
+    const v = document.createElement("canvas");
+    const cote = 220;
+    const rayon = Math.max(...pts.slice(1).map((q) => Math.hypot(q.x - pts[0].x, q.y - pts[0].y))) * 1.35;
+    v.width = v.height = cote;
+    v.getContext("2d").drawImage(c, pts[0].x - rayon, pts[0].y - rayon, 2 * rayon, 2 * rayon, 0, 0, cote, cote);
+    fPhotoEtat.vignette = v.toDataURL("image/jpeg", 0.6);
+  }
+}
+function fCalculerLecture() {
+  const [c, p0, pMax, pA] = fPhotoEtat.pts;
+  const ang = (q) => Math.atan2(q.y - c.y, q.x - c.x);
+  const horaire = (a, b) => { let d = b - a; while (d < 0) d += 2 * Math.PI; while (d >= 2 * Math.PI) d -= 2 * Math.PI; return d; };
+  const balayage = horaire(ang(p0), ang(pMax));
+  const aig = horaire(ang(p0), ang(pA));
+  const grad = F().params.grad;
+  if (aig > balayage) return aig > balayage + (2 * Math.PI - balayage) / 2 ? 0 : grad;
+  return (grad * aig) / balayage;
+}
+$("fCanvas").addEventListener("click", (e) => {
+  if (!fPhotoEtat.img || fPhotoEtat.pts.length >= 4) return;
+  const c = $("fCanvas"), r = c.getBoundingClientRect();
+  fPhotoEtat.pts.push({ x: (e.clientX - r.left) * (c.width / r.width), y: (e.clientY - r.top) * (c.height / r.height) });
+  fDessiner();
+});
+$("fAnnulerPoint").addEventListener("click", () => { fPhotoEtat.pts.pop(); fPhotoEtat.vignette = null; if (fPhotoEtat.img) fDessiner(); });
+$("fRecommencer").addEventListener("click", () => { fPhotoEtat.pts = []; fPhotoEtat.vignette = null; if (fPhotoEtat.img) fDessiner(); });
+["fPhotoCam", "fPhotoGal"].forEach((id) => $(id).addEventListener("change", (e) => {
+  if (e.target.files[0]) fOuvrirPhoto(e.target.files[0]).catch(() => toast("Impossible d'ouvrir la photo"));
+  e.target.value = "";
+}));
+$("fEnregistrer").addEventListener("click", fEnregistrerLecture);
+$("lEnregistrer").addEventListener("click", fEnregistrerPlein);
+$("cEnregistrer").addEventListener("click", fEnregistrerParams);
+$("fListe").addEventListener("click", (e) => {
+  const idL = e.target.dataset.fsupprLect, idP = e.target.dataset.fsupprPlein;
+  if (!idL && !idP) return;
+  const liste = idL ? "releves" : "pleins", id = idL || idP;
+  const obj = F()[liste].find((x) => x.id === id);
+  F()[liste] = F()[liste].filter((x) => x.id !== id);
+  sauver(); fToutAfficher();
+  toast("Supprimé — toucher pour annuler", 5000, () => { F()[liste].push(obj); sauver(); fToutAfficher(); $("toast").hidden = true; });
+});
+
+function fBasculerUnite() {
+  const litres = $("cUnite").value === "litres";
+  $("blocLitres").hidden = !litres; $("blocHauteur").hidden = litres;
+}
+$("cUnite").addEventListener("change", fBasculerUnite);
+
+/* Bascule Électricité / Fioul */
+function choisirGroupe(g) {
+  document.querySelectorAll(".bascule button").forEach((b) => b.classList.toggle("actif", b.dataset.groupe === g));
+  document.querySelectorAll(".onglet").forEach((b) => (b.hidden = b.dataset.groupe !== g));
+  document.querySelector(`.onglet[data-groupe="${g}"]`).click();
+  $("titre").textContent = g === "fioul" ? "🛢️ Conso Fioul" : "⚡ Conso Élec";
+  try { localStorage.setItem(CLE + ".groupe", g); } catch (e) {}
+}
+document.querySelectorAll(".bascule button").forEach((b) => b.addEventListener("click", () => choisirGroupe(b.dataset.groupe)));
+fRemplir();
+fToutAfficher();
+try { if (localStorage.getItem(CLE + ".groupe") === "fioul") choisirGroupe("fioul"); } catch (e) {}
 
 /* ------------------------------------------------------------------
    PWA : hors ligne + mise à jour automatique

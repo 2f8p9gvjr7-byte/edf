@@ -45,11 +45,11 @@ body {
 
 .onglets {
   position: sticky; top: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: flex;
   background: var(--carte); border-bottom: 1px solid var(--ligne);
 }
 .onglet {
-  background: none; border: 0; padding: 12px 2px; font-size: 13px;
+  flex: 1; background: none; border: 0; padding: 12px 2px; font-size: 13px;
   color: var(--doux); border-bottom: 3px solid transparent; font-weight: 600;
 }
 .onglet.actif { color: var(--accent); border-bottom-color: var(--accent); }
@@ -158,3 +158,15 @@ table.vf .d { font-size: 12px; color: var(--doux); }
 .etape { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin-bottom: 14px; }
 .etape .montant { font-size: 28px; }
 .etape .montant.plus { color: var(--doux); }
+.entete { flex-wrap: wrap; }
+.bascule { flex-basis: 100%; display: flex; gap: 6px; margin-top: 10px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 12px; }
+.bascule button { flex: 1; border: 0; color: inherit; background: transparent; padding: 8px; font-size: 15px; border-radius: 9px; }
+.bascule button.actif { background: rgba(255,255,255,.95); color: #0f6b5c; }
+#fCanvas { width: 100%; height: auto; display: block; border-radius: 10px; touch-action: manipulation; background: #000; }
+.etape-photo { font-weight: 600; color: var(--accent); margin: 12px 0 8px; }
+.cuve-visu { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+.cuve { position: relative; width: 74px; height: 110px; border: 3px solid var(--doux); border-radius: 10px; overflow: hidden; flex: none; background: var(--fond); }
+.cuve span { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(#e0a43a, #b9791a); }
+.cuve b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 17px; color: var(--texte); text-shadow: 0 0 4px var(--carte); }
+.cuve.bas span { background: linear-gradient(#e46a4c, #b5452b); }
+.vignette { width: 54px; height: 54px; object-fit: cover; border-radius: 8px; flex: none; }

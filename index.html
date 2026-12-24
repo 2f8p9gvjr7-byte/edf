@@ -16,16 +16,23 @@
 </head>
 <body>
   <header class="entete">
-    <h1>⚡ Conso Élec</h1>
+    <h1 id="titre">⚡ Conso Élec</h1>
     <span id="version" class="version"></span>
+    <div class="bascule">
+      <button data-groupe="elec" class="actif">⚡ Électricité</button>
+      <button data-groupe="fioul">🛢️ Fioul</button>
+    </div>
   </header>
 
   <nav class="onglets">
-    <button class="onglet actif" data-tab="releve">Relevé</button>
-    <button class="onglet" data-tab="simulation">Simulation</button>
-    <button class="onglet" data-tab="historique">Historique</button>
-    <button class="onglet" data-tab="facture">Facture</button>
-    <button class="onglet" data-tab="reglages">Tarifs</button>
+    <button class="onglet actif" data-groupe="elec" data-tab="releve">Relevé</button>
+    <button class="onglet" data-groupe="elec" data-tab="simulation">Simulation</button>
+    <button class="onglet" data-groupe="elec" data-tab="historique">Historique</button>
+    <button class="onglet" data-groupe="elec" data-tab="facture">Facture</button>
+    <button class="onglet" data-groupe="elec" data-tab="reglages">Tarifs</button>
+    <button class="onglet" data-groupe="fioul" data-tab="fjauge" hidden>Jauge</button>
+    <button class="onglet" data-groupe="fioul" data-tab="fsuivi" hidden>Suivi</button>
+    <button class="onglet" data-groupe="fioul" data-tab="fcuve" hidden>Cuve &amp; plein</button>
   </nav>
 
   <main>
@@ -222,6 +229,117 @@
         </label>
         <button id="btnCaler">Calculer la part fixe</button>
         <p id="msgCaler" class="msg"></p>
+      </div>
+    </section>
+    <!-- ====== FIOUL : JAUGE ====== -->
+    <section id="tab-fjauge" class="panneau">
+      <div class="carte">
+        <h2>Niveau de la cuve</h2>
+        <div id="fResume"></div>
+      </div>
+      <div class="carte">
+        <h2>Nouvelle lecture de la jauge</h2>
+        <div class="ligne-boutons">
+          <label class="bouton principal">📷 Photo<input id="fPhotoCam" type="file" accept="image/*" capture="environment" hidden></label>
+          <label class="bouton">🖼️ Galerie<input id="fPhotoGal" type="file" accept="image/*" hidden></label>
+        </div>
+        <div id="fPhotoZone" hidden>
+          <p id="fEtape" class="etape-photo"></p>
+          <canvas id="fCanvas"></canvas>
+          <div class="ligne-boutons" style="margin-top:8px">
+            <button id="fAnnulerPoint">↶ Annuler le point</button>
+            <button id="fRecommencer">Recommencer</button>
+          </div>
+        </div>
+        <label style="margin-top:12px">Lecture de la jauge
+          <input id="fH" type="number" inputmode="decimal" step="any" placeholder="ex. 138">
+        </label>
+        <label>Date de la lecture
+          <input id="fDate" type="datetime-local">
+        </label>
+        <button id="fEnregistrer" class="principal">Enregistrer la lecture</button>
+        <p id="fMsg" class="msg"></p>
+      </div>
+    </section>
+
+    <!-- ====== FIOUL : SUIVI ====== -->
+    <section id="tab-fsuivi" class="panneau">
+      <div class="carte">
+        <h2>Fioul dans la cuve</h2>
+        <div id="fGraphique"></div>
+      </div>
+      <div class="carte">
+        <h2>Lectures et pleins</h2>
+        <div id="fListe"></div>
+      </div>
+    </section>
+
+    <!-- ====== FIOUL : CUVE & PLEIN ====== -->
+    <section id="tab-fcuve" class="panneau">
+      <div class="carte">
+        <h2>Enregistrer un plein / une livraison</h2>
+        <label>Date de la livraison
+          <input id="lDate" type="datetime-local">
+        </label>
+        <div class="deux-col">
+          <label>Litres livrés
+            <input id="lLitres" type="number" inputmode="decimal" step="any">
+          </label>
+          <label>Montant payé (€ TTC)
+            <input id="lMontant" type="number" inputmode="decimal" step="0.01">
+          </label>
+        </div>
+        <label class="case"><input id="lPleine" type="checkbox"> La cuve est pleine après la livraison</label>
+        <label>Lecture de la jauge juste après la livraison (facultatif)
+          <input id="lH" type="number" inputmode="decimal" step="any">
+        </label>
+        <button id="lEnregistrer" class="principal">Enregistrer la livraison</button>
+        <p id="lMsg" class="msg"></p>
+      </div>
+      <div class="carte">
+        <h2>Paramètres de la cuve</h2>
+        <label>Contenance (litres)
+          <input id="cCap" type="number" inputmode="decimal" step="any">
+        </label>
+        <label>Le cadran de la jauge indique
+          <select id="cUnite">
+            <option value="litres">Des litres</option>
+            <option value="hauteur">Une hauteur (cm)</option>
+          </select>
+        </label>
+        <div id="blocLitres">
+          <label>Litres par unité du cadran (ex. 10 : « 134 » = 1 340 L)
+            <input id="cMult" type="number" inputmode="decimal" step="any">
+          </label>
+        </div>
+        <div id="blocHauteur" hidden>
+          <label>Forme de la cuve
+            <select id="cForme">
+              <option value="rect">Rectangulaire (parois droites)</option>
+              <option value="cyl">Cylindre couché</option>
+              <option value="vert">Cylindre debout</option>
+            </select>
+          </label>
+          <label>Lecture de la jauge quand la cuve est pleine (cm)
+            <input id="cHPlein" type="number" inputmode="decimal" step="any">
+          </label>
+        </div>
+        <label>Dernière graduation du cadran
+          <input id="cGrad" type="number" inputmode="decimal" step="any">
+        </label>
+        <div class="deux-col">
+          <label>Paliers de commande (L consommés)
+            <input id="cPaliers" type="text" inputmode="decimal" placeholder="400, 450, 500">
+          </label>
+          <label>Prix du litre (€ TTC)
+            <input id="cPrix" type="number" inputmode="decimal" step="0.001" placeholder="auto">
+          </label>
+        </div>
+        <label>Consommation estimée (L/jour), utilisée tant qu'il y a moins de 2 jours de lectures
+          <input id="cEstime" type="number" inputmode="decimal" step="any">
+        </label>
+        <button id="cEnregistrer" class="principal">Enregistrer</button>
+        <p id="cMsg" class="msg"></p>
       </div>
     </section>
   </main>
