@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "2.2";
+const APP_VERSION = "2.3";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -78,6 +78,7 @@ const $ = (id) => document.getElementById(id);
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const nb = (v, d = 0) => new Intl.NumberFormat("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
 const nbv = (v, d = 2) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d }).format(v);
+const virgule = (v) => (v === null || v === undefined || v === "" ? "" : String(v).replace(".", ","));
 const num = (el) => {
   const v = parseFloat(String(el.value).replace(",", "."));
   return Number.isFinite(v) ? v : null;
@@ -383,8 +384,8 @@ function afficherAppareils() {
       <div class="infos">
         <div class="nom">${a.nom.replace(/</g, "&lt;")}</div>
         <div class="saisies">
-          <input type="number" inputmode="decimal" step="any" data-champ="w" value="${a.w}"> W${a.qte > 1 ? " × " + a.qte : ""}
-          <input type="number" inputmode="decimal" step="any" data-champ="h" value="${a.h || ""}" placeholder="0"> h
+          <input type="text" inputmode="decimal" step="any" data-champ="w" value="${a.w}"> W${a.qte > 1 ? " × " + a.qte : ""}
+          <input type="text" inputmode="decimal" step="any" data-champ="h" value="${a.h || ""}" placeholder="0"> h
         </div>
         <div class="d"><span class="kwh"></span>${a.tranche && a.tranche !== "base" ? " · " + a.tranche.toUpperCase() : ""}</div>
       </div>
@@ -948,7 +949,7 @@ function fAfficherResume() {
     </div>
     <table class="detail">
       <tr><td>Rythme ${e.mesure ? "mesuré" : "estimé (réglage)"}</td><td>${nbv(e.parJour, 1)} L/jour</td></tr>
-      <tr><td>Prix du litre</td><td>${prix ? nbv(prix, 3) + " € TTC" : "à renseigner"}</td></tr>
+      <tr><td>Prix du litre</td><td>${prix ? nbv(prix, 3) + " € TTC" : `<a href="#" id="lienPrix">à renseigner ›</a>`}</td></tr>
       ${prix ? `<tr><td>Fioul consommé depuis la livraison</td><td>${euro.format(e.conso * prix)}</td></tr>
       <tr><td>Coût du chauffage</td><td>${euro.format(e.parJour * prix)}/j · ${euro.format(e.parJour * prix * 30)}/mois</td></tr>` : ""}
       <tr><td>Dernière lecture</td><td>jauge ${nbv(e.der.h, 1)} · ${fmtDate(e.der.date, true)}</td></tr>
@@ -972,6 +973,12 @@ function fAfficherResume() {
   if (!prix) notes.push("Ajoute le montant et les litres de la livraison (onglet Cuve & plein), ou un prix du litre, pour voir les montants.");
   html += notes.map((t) => `<p class="aide" style="margin:8px 0 0">${t}</p>`).join("");
   z.innerHTML = html;
+  const lien = $("lienPrix");
+  if (lien) lien.onclick = (ev) => {
+    ev.preventDefault();
+    document.querySelector('.onglet[data-tab="fcuve"]').click();
+    setTimeout(() => { $("cPrix").scrollIntoView({ behavior: "smooth", block: "center" }); $("cPrix").focus(); }, 150);
+  };
 }
 
 function fAfficherSuivi() {
@@ -1021,7 +1028,7 @@ function fAfficherSuivi() {
 function fRemplir() {
   const p = F().params;
   $("cCap").value = p.capacite; $("cForme").value = p.forme; $("cHPlein").value = p.hPlein;
-  $("cGrad").value = p.grad; $("cPaliers").value = (p.paliers || []).join(", "); $("cPrix").value = p.prix ?? "";
+  $("cGrad").value = p.grad; $("cPaliers").value = (p.paliers || []).join(", "); $("cPrix").value = virgule(p.prix);
   $("cUnite").value = p.unite; $("cMult").value = p.mult; $("cEstime").value = p.estime ?? "";
   fBasculerUnite();
   $("fDate").value = maintenantLocal(); $("lDate").value = maintenantLocal();

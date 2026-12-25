@@ -42,15 +42,15 @@
         <h2>Nouveau relevé du compteur</h2>
         <div id="saisieBase">
           <label>Index (kWh)
-            <input id="rIndex" type="number" inputmode="decimal" step="1" placeholder="ex. 45230">
+            <input id="rIndex" type="text" inputmode="decimal" step="1" placeholder="ex. 45230">
           </label>
         </div>
         <div id="saisieHPHC" hidden>
           <label>Index heures pleines (kWh)
-            <input id="rIndexHP" type="number" inputmode="decimal" step="1">
+            <input id="rIndexHP" type="text" inputmode="decimal" step="1">
           </label>
           <label>Index heures creuses (kWh)
-            <input id="rIndexHC" type="number" inputmode="decimal" step="1">
+            <input id="rIndexHC" type="text" inputmode="decimal" step="1">
           </label>
         </div>
         <label>Date du relevé
@@ -77,7 +77,7 @@
         <h2>Mes appareils</h2>
         <p class="aide">Saisis la durée de chaque appareil et coche ceux qui fonctionnent : le total se calcule tout seul. La puissance reste modifiable.</p>
         <div id="blocCommun" class="ligne-commun" hidden>
-          <input id="hCommun" type="number" inputmode="decimal" step="any" placeholder="Même durée pour tous (h)">
+          <input id="hCommun" type="text" inputmode="decimal" step="any" placeholder="Même durée pour tous (h)">
           <button id="btnCommun">Appliquer</button>
         </div>
         <div id="listeAppareils"></div>
@@ -95,7 +95,7 @@
         </label>
         <div class="deux-col">
           <label>Puissance (W)
-            <input id="sW" type="number" inputmode="decimal" step="any" placeholder="2000">
+            <input id="sW" type="text" inputmode="decimal" step="any" placeholder="2000">
           </label>
           <label>Quantité
             <input id="sQte" type="number" inputmode="numeric" step="1" min="1" value="1">
@@ -153,15 +153,15 @@
         </label>
         <div id="refBase">
           <label>Index de fin facturé (kWh)
-            <input id="refIndex" type="number" inputmode="decimal" step="1">
+            <input id="refIndex" type="text" inputmode="decimal" step="1">
           </label>
         </div>
         <div id="refHPHC" hidden>
           <label>Index HP facturé (kWh)
-            <input id="refIndexHP" type="number" inputmode="decimal" step="1">
+            <input id="refIndexHP" type="text" inputmode="decimal" step="1">
           </label>
           <label>Index HC facturé (kWh)
-            <input id="refIndexHC" type="number" inputmode="decimal" step="1">
+            <input id="refIndexHC" type="text" inputmode="decimal" step="1">
           </label>
         </div>
         <button id="btnRef" class="principal">Enregistrer la référence</button>
@@ -181,31 +181,31 @@
         </label>
         <div id="pBaseBloc">
           <label>Prix de l'énergie (€ HT/kWh)
-            <input id="pPrix" type="number" inputmode="decimal" step="0.0001">
+            <input id="pPrix" type="text" inputmode="decimal" step="0.0001">
           </label>
         </div>
         <div id="pHPHCBloc" hidden>
           <label>Prix heures pleines (€ HT/kWh)
-            <input id="pPrixHP" type="number" inputmode="decimal" step="0.0001">
+            <input id="pPrixHP" type="text" inputmode="decimal" step="0.0001">
           </label>
           <label>Prix heures creuses (€ HT/kWh)
-            <input id="pPrixHC" type="number" inputmode="decimal" step="0.0001">
+            <input id="pPrixHC" type="text" inputmode="decimal" step="0.0001">
           </label>
         </div>
         <label>Accise sur l'électricité (€ HT/kWh)
-          <input id="pAccise" type="number" inputmode="decimal" step="0.00001">
+          <input id="pAccise" type="text" inputmode="decimal" step="0.00001">
         </label>
         <label>Abonnement (€ HT/mois)
-          <input id="pAbo" type="number" inputmode="decimal" step="0.01">
+          <input id="pAbo" type="text" inputmode="decimal" step="0.01">
         </label>
         <label>CTA (€ HT/mois)
-          <input id="pCta" type="number" inputmode="decimal" step="0.01">
+          <input id="pCta" type="text" inputmode="decimal" step="0.01">
         </label>
         <label>Puissance souscrite (kVA)
-          <input id="pKva" type="number" inputmode="decimal" step="1">
+          <input id="pKva" type="text" inputmode="decimal" step="1">
         </label>
         <label>TVA (%)
-          <input id="pTva" type="number" inputmode="decimal" step="0.1">
+          <input id="pTva" type="text" inputmode="decimal" step="0.1">
         </label>
         <label>Durée d'une période de facturation (mois)
           <input id="pPeriode" type="number" inputmode="numeric" step="1" min="1" max="12">
@@ -219,13 +219,13 @@
         <h2>Caler sur une facture réelle</h2>
         <p class="aide">Tu connais le total TTC et les kWh d'une facture mais pas le détail abonnement + CTA ? L'appli recalcule la part fixe mensuelle à partir des prix ci-dessus.</p>
         <label>Total de la facture (€ TTC)
-          <input id="cTotal" type="number" inputmode="decimal" step="0.01" placeholder="102,35">
+          <input id="cTotal" type="text" inputmode="decimal" step="0.01" placeholder="102,35">
         </label>
         <label>Consommation facturée (kWh)
-          <input id="cKwh" type="number" inputmode="decimal" step="1" placeholder="353">
+          <input id="cKwh" type="text" inputmode="decimal" step="1" placeholder="353">
         </label>
         <label>Nombre de mois couverts
-          <input id="cMois" type="number" inputmode="decimal" step="1" value="1">
+          <input id="cMois" type="text" inputmode="decimal" step="1" value="1">
         </label>
         <button id="btnCaler">Calculer la part fixe</button>
         <p id="msgCaler" class="msg"></p>
@@ -256,7 +256,7 @@
           </div>
         </div>
         <label style="margin-top:12px">Lecture de la jauge
-          <input id="fH" type="number" inputmode="decimal" step="any" placeholder="ex. 138">
+          <input id="fH" type="text" inputmode="decimal" step="any" placeholder="ex. 138">
         </label>
         <label>Date de la lecture
           <input id="fDate" type="datetime-local">
@@ -287,15 +287,15 @@
         </label>
         <div class="deux-col">
           <label>Litres livrés
-            <input id="lLitres" type="number" inputmode="decimal" step="any">
+            <input id="lLitres" type="text" inputmode="decimal" step="any">
           </label>
           <label>Montant payé (€ TTC)
-            <input id="lMontant" type="number" inputmode="decimal" step="0.01">
+            <input id="lMontant" type="text" inputmode="decimal" step="0.01">
           </label>
         </div>
         <label class="case"><input id="lPleine" type="checkbox"> La cuve est pleine après la livraison</label>
         <label>Lecture de la jauge juste après la livraison (facultatif)
-          <input id="lH" type="number" inputmode="decimal" step="any">
+          <input id="lH" type="text" inputmode="decimal" step="any">
         </label>
         <button id="lEnregistrer" class="principal">Enregistrer la livraison</button>
         <p id="lMsg" class="msg"></p>
@@ -303,7 +303,7 @@
       <div class="carte">
         <h2>Paramètres de la cuve</h2>
         <label>Contenance (litres)
-          <input id="cCap" type="number" inputmode="decimal" step="any">
+          <input id="cCap" type="text" inputmode="decimal" step="any">
         </label>
         <label>Le cadran de la jauge indique
           <select id="cUnite">
@@ -313,7 +313,7 @@
         </label>
         <div id="blocLitres">
           <label>Litres par unité du cadran (ex. 10 : « 134 » = 1 340 L)
-            <input id="cMult" type="number" inputmode="decimal" step="any">
+            <input id="cMult" type="text" inputmode="decimal" step="any">
           </label>
         </div>
         <div id="blocHauteur" hidden>
@@ -325,22 +325,22 @@
             </select>
           </label>
           <label>Lecture de la jauge quand la cuve est pleine (cm)
-            <input id="cHPlein" type="number" inputmode="decimal" step="any">
+            <input id="cHPlein" type="text" inputmode="decimal" step="any">
           </label>
         </div>
         <label>Dernière graduation du cadran
-          <input id="cGrad" type="number" inputmode="decimal" step="any">
+          <input id="cGrad" type="text" inputmode="decimal" step="any">
         </label>
         <div class="deux-col">
           <label>Paliers de commande (L consommés)
             <input id="cPaliers" type="text" inputmode="decimal" placeholder="400, 450, 500">
           </label>
           <label>Prix du litre (€ TTC)
-            <input id="cPrix" type="number" inputmode="decimal" step="0.001" placeholder="auto">
+            <input id="cPrix" type="text" inputmode="decimal" step="0.001" placeholder="auto">
           </label>
         </div>
         <label>Consommation estimée (L/jour), utilisée tant qu'il y a moins de 2 jours de lectures
-          <input id="cEstime" type="number" inputmode="decimal" step="any">
+          <input id="cEstime" type="text" inputmode="decimal" step="any">
         </label>
         <button id="cEnregistrer" class="principal">Enregistrer</button>
         <p id="cMsg" class="msg"></p>
