@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "2.3";
+const APP_VERSION = "2.6";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -1038,6 +1038,12 @@ function fToutAfficher() { fAfficherResume(); fAfficherSuivi(); }
 function fEnregistrerLecture() {
   const h = num($("fH"));
   if (h === null || h < 0) return msg("fMsg", "Saisis la lecture de la jauge (ou prends une photo).", "erreur");
+  const grad = F().params.grad;
+  if (h > grad) {
+    const dixieme = h / 10;
+    return msg("fMsg", `Lecture impossible : ${nbv(h, 1)} dépasse la dernière graduation (${nbv(grad)}).`
+      + (dixieme <= grad ? ` Tu voulais dire ${nbv(dixieme, 1)} ?` : ""), "erreur");
+  }
   const r = { id: Date.now().toString(36), date: $("fDate").value || maintenantLocal(), h, photo: fPhotoEtat.vignette || null };
   F().releves.push(r);
   // ne garder les photos que pour les 30 dernières lectures (place limitée sur le téléphone)
@@ -1074,8 +1080,9 @@ function fEnregistrerParams() {
   fToutAfficher();
 }
 
-/* Lecture de la jauge sur photo : 4 touches (pivot, 0, dernière graduation, pointe) */
-const fPhotoEtat = { img: null, pts: [], vignette: null, zoom: null, phaseZoom: true };
+/* Lecture de la jauge sur photo : automatique d'abord (jauge-auto.js),
+   sinon 4 touches (pivot, 0, dernière graduation, pointe) */
+const fPhotoEtat = { img: null, pts: [], vignette: null, zoom: null, phaseZoom: true, auto: null, echecAuto: null };
 const ETAPES = [
   ["Touche le centre de l'aiguille (le pivot)", "#2f7de1"],
   ["Touche la graduation 0", "#1d9a52"],
@@ -1088,12 +1095,57 @@ async function fOuvrirPhoto(fichier) {
   } catch (e) {
     fPhotoEtat.img = await createImageBitmap(fichier);
   }
-  fPhotoEtat.pts = []; fPhotoEtat.vignette = null; fPhotoEtat.zoom = null; fPhotoEtat.phaseZoom = true;
+  Object.assign(fPhotoEtat, { pts: [], vignette: null, zoom: null, phaseZoom: true, auto: null, echecAuto: null });
+  fEssayerAuto();
   fTaillerCanvas();
   $("fPhotoZone").hidden = false;
   fDessiner();
   const y = $("fPhotoZone").getBoundingClientRect().top + window.scrollY - 70;
   window.scrollTo({ top: y, behavior: "smooth" });
+}
+/* Tente la lecture automatique ; en cas d'échec, on reste en mode manuel
+   avec l'explication affichée à la place de la consigne de zoom. */
+function fEssayerAuto() {
+  const img = fPhotoEtat.img;
+  fPhotoEtat.auto = null; fPhotoEtat.echecAuto = null;
+  try {
+    const c = document.createElement("canvas");
+    const k = 640 / img.width;
+    c.width = 640; c.height = Math.round(img.height * k);
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const res = detecterJauge(ctx.getImageData(0, 0, c.width, c.height), F().params.grad);
+    if (res.erreur) {
+      fPhotoEtat.echecAuto = {
+        "trop-pres": "Cadran trop près pour la lecture automatique : recule un peu, ou touche le cadran pour les 4 points.",
+        "trop-loin": "Cadran trop petit pour la lecture automatique : approche-toi, ou touche le cadran pour les 4 points.",
+        "cadran-introuvable": "Cadran non reconnu : touche-le pour l'agrandir et placer les 4 points.",
+        "aiguille-peu-nette": "Aiguille peu nette : touche le cadran pour placer les 4 points.",
+        "aiguille-ambigue": "Aiguille ambiguë : touche le cadran pour placer les 4 points.",
+        "lecture-hors-echelle": "Lecture hors échelle : touche le cadran pour placer les 4 points.",
+        "graduations-introuvables": "Graduations mal visibles : recule un peu ou éclaire mieux, ou touche le cadran pour les 4 points."
+      }[res.erreur] || "Lecture automatique impossible : touche le cadran pour les 4 points.";
+      return;
+    }
+    // Coordonnées ramenées à l'image d'origine, cadrage serré sur le cadran
+    const f = img.width / 640;
+    const cx = res.centre.cx * f, cy = res.centre.cy * f, R = res.R * f;
+    const s = Math.min(img.width, img.height, Math.round(R * 2.6));
+    fPhotoEtat.zoom = {
+      s,
+      x: Math.min(img.width - s, Math.max(0, Math.round(cx - s / 2))),
+      y: Math.min(img.height - s, Math.max(0, Math.round(cy - s / 2)))
+    };
+    fPhotoEtat.auto = { cx, cy, R, rx: res.centre.rx * f, ry: res.centre.ry * f,
+      angleAiguille: res.angleAiguille, angle0: res.angle0, angleMax: res.angleMax, reperes: res.reperes, lecture: res.lecture };
+    fPhotoEtat.phaseZoom = false;
+  } catch (e) {
+    fPhotoEtat.echecAuto = "Lecture automatique impossible : touche le cadran pour les 4 points.";
+  }
+}
+function fPasserManuel() {
+  Object.assign(fPhotoEtat, { pts: [], vignette: null, zoom: null, phaseZoom: true, auto: null });
+  fTaillerCanvas(); fDessiner();
 }
 function fTaillerCanvas() {
   const c = $("fCanvas"), img = fPhotoEtat.img, z = fPhotoEtat.zoom;
@@ -1101,7 +1153,7 @@ function fTaillerCanvas() {
   const k = Math.min(1, 1400 / Math.max(img.width, img.height));
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
 }
-function fFermerPhoto() { $("fPhotoZone").hidden = true; Object.assign(fPhotoEtat, { img: null, pts: [], vignette: null, zoom: null, phaseZoom: true }); }
+function fFermerPhoto() { $("fPhotoZone").hidden = true; Object.assign(fPhotoEtat, { img: null, pts: [], vignette: null, zoom: null, phaseZoom: true, auto: null, echecAuto: null }); }
 
 function fConsigne(texte, couleur) {
   $("fEtape").textContent = texte; $("fEtape").style.color = couleur;
@@ -1111,9 +1163,41 @@ function fDessiner() {
   const c = $("fCanvas"), ctx = c.getContext("2d"), pts = fPhotoEtat.pts, img = fPhotoEtat.img, z = fPhotoEtat.zoom;
   if (z) ctx.drawImage(img, z.x, z.y, z.s, z.s, 0, 0, c.width, c.height);
   else ctx.drawImage(img, 0, 0, c.width, c.height);
-  $("fSansZoom").hidden = !fPhotoEtat.phaseZoom;
+  const btn = $("fSansZoom");
+  if (fPhotoEtat.auto) {
+    btn.hidden = false;
+    btn.textContent = "Ce n'est pas ça : placer les 4 points";
+    const a = fPhotoEtat.auto, k = c.width / z.s;
+    const px = (a.cx - z.x) * k, py = (a.cy - z.y) * k, R = a.R * k;
+    ctx.lineWidth = Math.max(2, c.width / 300);
+    ctx.strokeStyle = "#1d9a52";
+    ctx.beginPath(); ctx.ellipse(px, py, a.rx * k, a.ry * k, 0, 0, 2 * Math.PI); ctx.stroke();
+    [[a.angle0, "#1d9a52", 2], [a.angleMax, "#e08a1a", 2], [a.angleAiguille, "#d93a2b", 4]].forEach(([ang, col, ep]) => {
+      const r = ang * Math.PI / 180;
+      ctx.strokeStyle = col; ctx.lineWidth = Math.max(ep, c.width / 220);
+      ctx.beginPath(); ctx.moveTo(px, py);
+      ctx.lineTo(px + Math.cos(r) * R * 0.85, py + Math.sin(r) * R * 0.85); ctx.stroke();
+    });
+    (a.reperes || []).forEach((ang) => {
+      const r = ang * Math.PI / 180;
+      ctx.fillStyle = "#f2c230"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(px + Math.cos(r) * R * 0.6, py + Math.sin(r) * R * 0.6, Math.max(4, c.width / 110), 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    });
+    ctx.fillStyle = "#2f7de1"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, py, Math.max(5, c.width / 90), 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    $("fH").value = Math.round(a.lecture * 10) / 10;
+    fConsigne(`✓ Lecture automatique : ${nbv(a.lecture, 1)} → ≈ ${nb(fVolume(a.lecture))} L. Vérifie le trait rouge et les points jaunes sur les grands carrés, puis enregistre.`, "#0f6b5c");
+    $("fConsigne").textContent = `✓ ${nbv(a.lecture, 1)} → ≈ ${nb(fVolume(a.lecture))} L`;
+    const v = document.createElement("canvas");
+    v.width = v.height = 220;
+    v.getContext("2d").drawImage(c, px - R * 1.15, py - R * 1.15, R * 2.3, R * 2.3, 0, 0, 220, 220);
+    fPhotoEtat.vignette = v.toDataURL("image/jpeg", 0.6);
+    return;
+  }
+  btn.hidden = !fPhotoEtat.phaseZoom;
+  btn.textContent = "Le cadran est déjà assez grand";
   if (fPhotoEtat.phaseZoom) {
-    fConsigne("Touche le cadran pour l'agrandir", "#0f6b5c");
+    fConsigne(fPhotoEtat.echecAuto || "Touche le cadran pour l'agrandir", fPhotoEtat.echecAuto ? "#b3541e" : "#0f6b5c");
     return;
   }
   const r = Math.max(6, c.width / 70);
@@ -1157,7 +1241,7 @@ function fCalculerLecture() {
   return (grad * aig) / balayage;
 }
 $("fCanvas").addEventListener("click", (e) => {
-  if (!fPhotoEtat.img || fPhotoEtat.pts.length >= 4) return;
+  if (!fPhotoEtat.img || fPhotoEtat.auto || fPhotoEtat.pts.length >= 4) return;
   const c = $("fCanvas"), r = c.getBoundingClientRect();
   const x = (e.clientX - r.left) * (c.width / r.width), y = (e.clientY - r.top) * (c.height / r.height);
   if (fPhotoEtat.phaseZoom) {
@@ -1172,16 +1256,21 @@ $("fCanvas").addEventListener("click", (e) => {
   fPhotoEtat.pts.push({ x, y });
   fDessiner();
 });
-$("fSansZoom").addEventListener("click", () => { fPhotoEtat.phaseZoom = false; fPhotoEtat.zoom = null; fTaillerCanvas(); fDessiner(); });
+$("fSansZoom").addEventListener("click", () => {
+  if (fPhotoEtat.auto) return fPasserManuel();
+  fPhotoEtat.phaseZoom = false; fPhotoEtat.zoom = null; fTaillerCanvas(); fDessiner();
+});
 $("fAnnulerPoint").addEventListener("click", () => {
   if (!fPhotoEtat.img) return;
+  if (fPhotoEtat.auto) return fPasserManuel();
   if (fPhotoEtat.pts.length) fPhotoEtat.pts.pop();
   else { fPhotoEtat.zoom = null; fPhotoEtat.phaseZoom = true; fTaillerCanvas(); }
   fDessiner();
 });
 $("fRecommencer").addEventListener("click", () => {
   if (!fPhotoEtat.img) return;
-  Object.assign(fPhotoEtat, { pts: [], vignette: null, zoom: null, phaseZoom: true });
+  Object.assign(fPhotoEtat, { pts: [], vignette: null, zoom: null, phaseZoom: true, auto: null, echecAuto: null });
+  fEssayerAuto();
   fTaillerCanvas(); fDessiner();
 });
 ["fPhotoCam", "fPhotoGal"].forEach((id) => $(id).addEventListener("change", (e) => {

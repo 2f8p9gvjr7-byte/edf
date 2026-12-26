@@ -1,9 +1,9 @@
 /* Service worker : appli hors ligne + mise à jour automatique.
    À chaque nouvelle version, change VERSION (et APP_VERSION dans app.js). */
-const VERSION = "2.3";
+const VERSION = "2.6";
 const CACHE = "conso-elec-" + VERSION;
 const CACHE_CDN = "conso-elec-cdn";
-const FICHIERS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
+const FICHIERS = ["./", "index.html", "styles.css", "jauge-auto.js", "app.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -13,7 +13,8 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((cles) => Promise.all(cles.filter((k) => k !== CACHE && k !== CACHE_CDN).map((k) => caches.delete(k))))
+      // Ne supprimer que les anciens caches de cette appli, pas ceux des autres applis du même domaine
+      .then((cles) => Promise.all(cles.filter((k) => k.startsWith("conso-elec-") && k !== CACHE && k !== CACHE_CDN).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
