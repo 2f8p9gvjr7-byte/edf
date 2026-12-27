@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "2.6";
+const APP_VERSION = "2.7";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -987,19 +987,69 @@ function fAfficherSuivi() {
     ...F().pleins.map((x) => ({ t: "plein", d: versDate(x.date), x })),
     ...F().releves.map((x) => ({ t: "lect", d: versDate(x.date), x }))
   ].sort((a, b) => b.d - a.d);
-  let html = "";
-  for (const ev of evts) {
+  // --- Consommation entre relevés successifs (chronologique) ---
+  const chrono = evts.slice().reverse();
+  const lignes = new Map();           // id -> { conso, jours, parJour }
+  let prevV = null, prevD = null;
+  const intervalles = [];             // pour les moyennes
+  for (const ev of chrono) {
     if (ev.t === "plein") {
       const x = ev.x;
-      html += `<div class="releve ref"><div><div>⛽ Plein${x.litres ? ` · ${nb(x.litres)} L` : ""}${x.montant ? ` · ${euro.format(x.montant)}` : ""}</div>
-        <div class="d">${fmtDate(x.date, true)}${x.pleine ? " · cuve pleine" : ""}</div></div>
+      prevV = x.pleine ? p.capacite : (x.hApres != null ? fVolume(x.hApres) : null);
+      prevD = ev.d;
+      continue;
+    }
+    const v = fVolume(ev.x.h);
+    if (prevV != null) {
+      const jours = (ev.d - prevD) / JOUR;
+      const conso = prevV - v;
+      lignes.set(ev.x.id, { conso, jours, parJour: jours >= 0.5 ? conso / jours : null });
+      intervalles.push({ d0: prevD, d1: ev.d, conso, jours });
+    }
+    prevV = v; prevD = ev.d;
+  }
+  const prix = fPrixLitre();
+  const moyenne = (liste) => {
+    const c = liste.reduce((t, q) => t + q.conso, 0), j = liste.reduce((t, q) => t + q.jours, 0);
+    return j >= 0.5 ? { parJour: c / j, conso: c, jours: j } : null;
+  };
+  const dernierPlein = fDernierPlein();
+  const depuisPlein = dernierPlein ? intervalles.filter((q) => q.d0 >= versDate(dernierPlein.date)) : [];
+  const maintenant = chrono.length ? chrono[chrono.length - 1].d : new Date();
+  const sept = intervalles.filter((q) => q.d1 > new Date(maintenant.getTime() - 7 * JOUR));
+  const moy = [
+    ["Depuis la dernière livraison", moyenne(depuisPlein)],
+    ["7 derniers jours", moyenne(sept)],
+    ["Depuis le début du suivi", moyenne(intervalles)]
+  ];
+  $("fMoyennes").innerHTML = intervalles.length
+    ? `<table class="detail">${moy.map(([lib, m]) => `<tr><td>${lib}${m ? `<br><span class="d">${nb(m.conso)} L en ${nbv(m.jours, 1)} j</span>` : ""}</td>
+        <td>${m ? `<b>${nbv(m.parJour, 1)} L/jour</b>${prix ? `<br><span class="d">${euro.format(m.parJour * prix)}/j · ${euro.format(m.parJour * prix * 30)}/mois</span>` : ""}` : "—"}</td></tr>`).join("")}</table>
+      <p class="aide" style="margin:8px 0 0">Les écarts d'un relevé à l'autre sont normaux (±1 à 2 cm de lecture, soit ±10 à 20 L) : fie-toi surtout aux moyennes sur plusieurs jours.</p>`
+    : `<p class="vide">Les moyennes apparaîtront dès le 2ᵉ relevé.</p>`;
+
+  // --- Historique, du plus récent au plus ancien ---
+  let html = "";
+  for (const ev of evts) {
+    const x = ev.x;
+    if (ev.t === "plein") {
+      html += `<div class="releve ref"><div><div>⛽ Livraison${x.litres ? ` · ${nb(x.litres)} L` : ""}${x.montant ? ` · ${euro.format(x.montant)}` : ""}</div>
+        <div class="d">${fmtDate(x.date, true)}${x.pleine ? " · cuve pleine" : x.hApres != null ? ` · jauge ${nbv(x.hApres, 1)}` : ""}</div></div>
         <button data-fsuppr-plein="${x.id}">Supprimer</button></div>`;
     } else {
-      const x = ev.x;
+      const l = lignes.get(x.id);
+      let conso = `<span class="d">1er relevé de la période</span>`;
+      if (l) {
+        conso = l.conso >= 0
+          ? `<span class="conso">−${nb(l.conso)} L</span> <span class="d">en ${nbv(l.jours, 1)} j${l.parJour != null ? ` · ${nbv(l.parJour, 1)} L/j` : ""}${prix ? ` · ${euro.format(l.conso * prix)}` : ""}</span>`
+          : `<span class="d">+${nb(-l.conso)} L : écart de lecture</span>`;
+      }
       html += `<div class="releve"><div style="display:flex;gap:10px;align-items:center">
         ${x.photo ? `<img class="vignette" src="${x.photo}" alt="">` : ""}
-        <div><div>${nb(fVolume(x.h))} L · jauge ${nbv(x.h, 1)}</div><div class="d">${fmtDate(x.date, true)}</div></div></div>
-        <button data-fsuppr-lect="${x.id}">Supprimer</button></div>`;
+        <div><div>${fmtDate(x.date, true)}</div>
+        <div class="d">jauge ${nbv(x.h, 1)} · reste ${nb(fVolume(x.h))} L</div>
+        <div>${conso}</div></div></div>
+        <button data-fsuppr-lect="${x.id}" aria-label="Supprimer">✕</button></div>`;
     }
   }
   $("fListe").innerHTML = html || `<p class="vide">Rien pour l'instant.</p>`;
@@ -1014,10 +1064,11 @@ function fAfficherSuivi() {
   const W = 340, H = 170, g = 30, b = 20, h0 = 10;
   const t0 = pts[0].d, t1 = pts[pts.length - 1].d, dt = Math.max(1, t1 - t0);
   const X = (d) => g + ((d - t0) / dt) * (W - g - 8);
-  const Y = (v) => h0 + (1 - v / p.capacite) * (H - b - h0);
+  const vMin = Math.max(0, Math.floor((Math.min(...pts.map((q) => q.v)) - 60) / 100) * 100);
+  const Y = (v) => h0 + (1 - (v - vMin) / (p.capacite - vMin)) * (H - b - h0);
   const ligne = pts.map((q, i) => `${i ? "L" : "M"}${X(q.d).toFixed(1)},${Y(q.v).toFixed(1)}`).join(" ");
   zone.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
-    <text x="2" y="${Y(p.capacite) + 4}">${nb(p.capacite)}</text><text x="2" y="${Y(0)}">0</text>
+    <text x="2" y="${Y(p.capacite) + 4}">${nb(p.capacite)}</text><text x="2" y="${Y(vMin)}">${nb(vMin)}</text>
     <path d="${ligne}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
     ${pts.map((q) => `<circle cx="${X(q.d)}" cy="${Y(q.v)}" r="3" fill="var(--accent)"/>`).join("")}
     <text x="${g}" y="${H - 4}">${t0.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}</text>
