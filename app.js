@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "2.8";
+const APP_VERSION = "2.9";
 const CLE = "consoElec.v1";
 
 /* ------------------------------------------------------------------
@@ -883,7 +883,27 @@ function fractionVolume(x, forme) {
 function fVolume(h) {
   const p = F().params;
   if (p.unite === "litres") return h * (p.mult || 1);
-  return p.capacite * fractionVolume(h / p.hPlein, p.forme);
+  if (p.forme === "cyl") return p.capacite * fractionVolume(h / p.hPlein, p.forme);
+  // parois droites : volume ancré sur la cuve pleine, pente = litres par cm (étalonnée aux livraisons)
+  return Math.max(0, p.capacite - fLpc() * (p.hPlein - h));
+}
+function fLpc() {
+  const p = F().params;
+  return p.lpc > 0 ? p.lpc : p.capacite / p.hPlein;
+}
+// Étalonnage : litres livrés ÷ hausse de la jauge, cumulé sur toutes les livraisons mesurées
+function fEtalonner(litres, hAvant, hApres, date) {
+  const p = F().params;
+  if (p.unite === "litres" || p.forme === "cyl") return { ok: false, raison: "forme" };
+  const dh = hApres - hAvant;
+  if (!(litres > 0) || !(dh >= 5)) return { ok: false, raison: "ecart" };
+  const lpc = litres / dh;
+  if (lpc < 3 || lpc > 40) return { ok: false, raison: "incoherent", lpc };
+  const avant = fLpc();
+  p.etalonnages = (p.etalonnages || []).concat([{ date, litres, hAvant, hApres, lpc }]);
+  const L = p.etalonnages.reduce((t, e) => t + e.litres, 0), H = p.etalonnages.reduce((t, e) => t + (e.hApres - e.hAvant), 0);
+  p.lpc = L / H;
+  return { ok: true, lpc, moyenne: p.lpc, avant };
 }
 function fPrixLitre() {
   const plein = fDernierPlein();
@@ -1016,8 +1036,18 @@ function fAfficherSuivi() {
   const dernierPlein = fDernierPlein();
   const depuisPlein = dernierPlein ? intervalles.filter((q) => q.d0 >= versDate(dernierPlein.date)) : [];
   const maintenant = chrono.length ? chrono[chrono.length - 1].d : new Date();
-  const sept = intervalles.filter((q) => q.d1 > new Date(maintenant.getTime() - 7 * JOUR));
+  const sept = intervalles.filter((q) => q.d0 >= new Date(maintenant.getTime() - 7.5 * JOUR));
+  // consommation réelle d'après le bon de livraison (deux livraisons « cuve pleine » consécutives)
+  const livs = F().pleins.slice().sort((a, b) => versDate(a.date) - versDate(b.date));
+  let reelle = null;
+  for (let k = livs.length - 1; k >= 1; k--) {
+    if (livs[k].pleine && livs[k - 1].pleine && livs[k].litres) {
+      const j = (versDate(livs[k].date) - versDate(livs[k - 1].date)) / JOUR;
+      if (j > 0.5) { reelle = { parJour: livs[k].litres / j, conso: livs[k].litres, jours: j }; break; }
+    }
+  }
   const moy = [
+    ...(reelle ? [["Entre les 2 dernières livraisons (bon de livraison, exact)", reelle]] : []),
     ["Depuis la dernière livraison", moyenne(depuisPlein)],
     ["7 derniers jours", moyenne(sept)],
     ["Depuis le début du suivi", moyenne(intervalles)]
@@ -1078,7 +1108,13 @@ function fAfficherSuivi() {
 
 function fRemplir() {
   const p = F().params;
-  $("cCap").value = p.capacite; $("cForme").value = p.forme; $("cHPlein").value = p.hPlein;
+  $("cCap").value = p.capacite; $("cForme").value = p.forme; $("cHPlein").value = virgule(p.hPlein);
+  $("cLpc").value = p.lpc > 0 ? virgule(Math.round(p.lpc * 100) / 100) : "";
+  $("cLpc").placeholder = "auto : " + nbv(p.capacite / p.hPlein, 2);
+  const et = p.etalonnages || [];
+  $("cEtalonnages").innerHTML = et.length
+    ? "Étalonnages : " + et.map((e) => `${fmtDate(e.date)} : ${nb(e.litres)} L pour ${nbv(e.hApres - e.hAvant, 1)} cm = ${nbv(e.lpc, 2)} L/cm`).join(" · ")
+    : "Pas encore d'étalonnage : il se fera à la prochaine livraison.";
   $("cGrad").value = p.grad; $("cPaliers").value = (p.paliers || []).join(", "); $("cPrix").value = virgule(p.prix);
   $("cUnite").value = p.unite; $("cMult").value = p.mult; $("cEstime").value = p.estime ?? "";
   fBasculerUnite();
@@ -1110,13 +1146,30 @@ function fEnregistrerLecture() {
 
 function fEnregistrerPlein() {
   const litres = num($("lLitres")), montant = num($("lMontant")), hApres = num($("lH"));
+  let hAvant = num($("lHAvant"));
   const pleine = $("lPleine").checked;
+  const date = $("lDate").value || maintenantLocal();
   if (!pleine && hApres === null) return msg("lMsg", "Si la cuve n'est pas pleine, indique la lecture de la jauge juste après.", "erreur");
-  F().pleins.push({ id: Date.now().toString(36), date: $("lDate").value || maintenantLocal(), litres, montant, pleine, hApres });
-  if (pleine && hApres !== null && hApres > 0 && F().params.unite !== "litres") { F().params.hPlein = hApres; $("cHPlein").value = hApres; }
+  // lecture « avant » : sinon le dernier relevé des 24 h précédentes
+  if (hAvant === null) {
+    const dL = versDate(date);
+    const avant = F().releves.filter((r) => versDate(r.date) <= dL && dL - versDate(r.date) <= JOUR).sort((a, b) => versDate(b.date) - versDate(a.date))[0];
+    if (avant) hAvant = avant.h;
+  }
+  const p = F().params;
+  let info = "Livraison enregistrée.";
+  if (pleine && hApres !== null && hApres > 0 && p.unite !== "litres") { p.hPlein = hApres; $("cHPlein").value = virgule(hApres); }
+  if (litres && hAvant !== null && hApres !== null) {
+    const e = fEtalonner(litres, hAvant, hApres, date);
+    if (e.ok) info += ` Jauge étalonnée : ${nbv(e.lpc, 2)} L/cm sur cette livraison${p.etalonnages.length > 1 ? `, ${nbv(e.moyenne, 2)} L/cm en moyenne` : ""} (avant : ${nbv(e.avant, 2)}). Historique recalculé.`;
+    else if (e.raison === "ecart") info += " Pas d'étalonnage : la jauge doit monter d'au moins 5 cm.";
+    else if (e.raison === "incoherent") info += ` Pas d'étalonnage : ${nbv(e.lpc, 1)} L/cm paraît incohérent, vérifie les lectures et les litres.`;
+  } else if (litres && hApres !== null) info += " Ajoute la lecture « avant » la prochaine fois pour étalonner la jauge.";
+  F().pleins.push({ id: Date.now().toString(36), date, litres, montant, pleine, hApres, hAvant });
   sauver();
-  ["lLitres", "lMontant", "lH"].forEach((id) => ($(id).value = ""));
-  msg("lMsg", "Livraison enregistrée.");
+  ["lLitres", "lMontant", "lH", "lHAvant"].forEach((id) => ($(id).value = ""));
+  fRemplir();
+  msg("lMsg", info);
   fToutAfficher();
 }
 
@@ -1125,7 +1178,7 @@ function fEnregistrerParams() {
   const v = (id) => num($(id));
   const unite = $("cUnite").value;
   if (!(v("cCap") > 0) || !(v("cGrad") > 0) || (unite === "litres" ? !(v("cMult") > 0) : !(v("cHPlein") > 0))) return msg("cMsg", "Certains champs obligatoires sont vides.", "erreur");
-  Object.assign(p, { capacite: v("cCap"), unite, mult: v("cMult") || p.mult, forme: $("cForme").value, hPlein: v("cHPlein") || p.hPlein, grad: v("cGrad"), paliers: $("cPaliers").value.split(/[;, ]+/).map((x) => parseFloat(x.replace(",", "."))).filter((x) => x > 0), prix: v("cPrix"), estime: v("cEstime") ?? 0 });
+  Object.assign(p, { capacite: v("cCap"), unite, mult: v("cMult") || p.mult, forme: $("cForme").value, hPlein: v("cHPlein") || p.hPlein, lpc: v("cLpc") > 0 ? v("cLpc") : null, grad: v("cGrad"), paliers: $("cPaliers").value.split(/[;, ]+/).map((x) => parseFloat(x.replace(",", "."))).filter((x) => x > 0), prix: v("cPrix"), estime: v("cEstime") ?? 0 });
   sauver();
   msg("cMsg", "Paramètres enregistrés.");
   fToutAfficher();

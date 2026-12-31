@@ -299,9 +299,15 @@
           </label>
         </div>
         <label class="case"><input id="lPleine" type="checkbox"> La cuve est pleine après la livraison</label>
-        <label>Lecture de la jauge juste après la livraison (facultatif)
-          <input id="lH" type="text" inputmode="decimal" step="any">
-        </label>
+        <div class="deux-col">
+          <label>Jauge juste avant
+            <input id="lHAvant" type="text" inputmode="decimal" placeholder="ex. 92,5">
+          </label>
+          <label>Jauge juste après
+            <input id="lH" type="text" inputmode="decimal" placeholder="ex. 135,8">
+          </label>
+        </div>
+        <p class="aide">Avec les litres du bon de livraison et ces deux lectures, l'appli étalonne la jauge (litres par cm) et corrige tout l'historique. Sans lecture « avant », elle prend ton dernier relevé s'il date de moins de 24 h.</p>
         <button id="lEnregistrer" class="principal">Enregistrer la livraison</button>
         <p id="lMsg" class="msg"></p>
       </div>
@@ -329,9 +335,15 @@
               <option value="vert">Cylindre debout</option>
             </select>
           </label>
-          <label>Lecture de la jauge quand la cuve est pleine (cm)
-            <input id="cHPlein" type="text" inputmode="decimal" step="any">
-          </label>
+          <div class="deux-col">
+            <label>Lecture de la jauge cuve pleine (cm)
+              <input id="cHPlein" type="text" inputmode="decimal" step="any">
+            </label>
+            <label>Litres par cm (étalonnage)
+              <input id="cLpc" type="text" inputmode="decimal" placeholder="auto">
+            </label>
+          </div>
+          <div id="cEtalonnages" class="aide"></div>
         </div>
         <label>Dernière graduation du cadran
           <input id="cGrad" type="text" inputmode="decimal" step="any">
